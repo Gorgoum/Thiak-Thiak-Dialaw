@@ -53,7 +53,7 @@ async function itineraireRoute(depart, arrivee) {
 }
 
 /**
- * Prix d'une course : base + km × tarif, arrondi à la centaine supérieure, avec un minimum.
+ * Prix d'une course : base + km × tarif, arrondi aux 50 FCFA supérieurs, avec un minimum.
  * La distance est celle de la route (OSRM) ; si le service ne répond pas, estimation à vol d'oiseau × facteur.
  */
 async function devis(depart, arrivee) {
@@ -76,10 +76,11 @@ async function devis(depart, arrivee) {
     source = 'estimation';
   }
   const brut = p.prix_base + km * p.prix_km;
-  const prix = Math.max(p.prix_min, Math.ceil(brut / 100) * 100);
-  // trajet en voiture : prix moto × coefficient (réglable par l'admin), arrondi à la centaine
-  const prixVoiture = Math.ceil((prix * (p.coef_voiture || 2)) / 100) * 100;
-  const prixConfort = Math.ceil((prix * (p.coef_confort || 2.5)) / 100) * 100; // voiture climatisée
+  // arrondi aux 50 FCFA supérieurs (500, 550, 600…) : plus proche des prix pratiqués sur le terrain
+  const prix = Math.max(p.prix_min, Math.ceil(brut / 50) * 50);
+  // trajet en voiture : prix moto × coefficient (réglable par l'admin), arrondi aux 50 FCFA
+  const prixVoiture = Math.ceil((prix * (p.coef_voiture || 2)) / 50) * 50;
+  const prixConfort = Math.ceil((prix * (p.coef_confort || 2.5)) / 50) * 50; // voiture climatisée
   // frais de service : un montant fixe par commande, gardé par la plateforme (inclus dans le prix affiché)
   const fsrv = Math.max(0, Math.round(Number(p.frais_service) || 0));
   return { distance_km: Math.round(km * 100) / 100, prix: prix + fsrv, prix_moto: prix + fsrv, prix_voiture: prixVoiture + fsrv, prix_confort: prixConfort + fsrv, frais_service: fsrv, minutes, trace, source };
