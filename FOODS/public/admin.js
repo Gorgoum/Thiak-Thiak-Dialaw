@@ -58,6 +58,7 @@
   // ---------------------------------------------------------------- onglets
   document.querySelectorAll('[data-onglet]').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('[data-onglet]').forEach((x) => x.classList.toggle('actif', x === b));
+    $('onglet-commandes').hidden = b.dataset.onglet !== 'commandes';
     $('onglet-menu').hidden = b.dataset.onglet !== 'menu';
     $('onglet-resto').hidden = b.dataset.onglet !== 'resto';
   }));
@@ -281,6 +282,114 @@
       toast('Informations enregistrées');
     } catch (x) { toast(x.message, true); }
   };
+
+  // ---------------------------------------------------------------- commandes (gérées chez Yobalema)
+  const ACTIFS = ['en_attente', 'attente_paiement', 'acceptee', 'recuperee'];
+  let connues = null;
+  let audio = null;
+  let minuteurCmd = null;
+  function preparerSon() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+    } catch { audio = null; }
+    $('btn-son').hidden = !audio || audio.state === 'running';
+  }
+  function sonner() {
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+    if (!audio || audio.state !== 'running') return;
+    [0, 0.35, 0.7].forEach((t, i) => {
+      const o = audio.createOscillator(); const g = audio.createGain();
+      o.frequency.value = [880, 1046, 1318][i];
+      g.gain.setValueAtTime(0.0001, audio.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.4, audio.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + t + 0.3);
+      o.connect(g).connect(audio.destination);
+      o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.32);
+    });
+  }
+  document.addEventListener('pointerdown', preparerSon, { once: true });
+  $('btn-son').onclick = () => { preparerSon(); sonner(); };
+  const heure = (d) => (d ? new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
+  function etape(c) {
+    if (c.statut === 'annulee') return [c.resto_refuse_le ? `Refusée${c.resto_motif ? ` : ${c.resto_motif}` : ''}` : 'Annulée par le client', 'annulee'];
+    if (c.statut === 'livree') return [`Livrée à ${heure(c.livree_le)}`, 'livree'];
+    if (c.statut === 'recuperee') return [`Partie avec ${c.livreur_nom || 'le livreur'} à ${heure(c.recuperee_le)}`, 'partie'];
+    if (!c.resto_valide_le) return ['À valider : acceptez-vous cette commande ?', 'valider'];
+    if (c.statut === 'acceptee' && c.arrive_le) return [`${c.livreur_nom || 'Le livreur'} est arrivé au restaurant`, 'livreur'];
+    if (c.statut === 'acceptee') return [`${c.livreur_nom || 'Un livreur'} arrive pour récupérer`, 'livreur'];
+    return ['Validée · recherche d\'un livreur…', 'attente'];
+  }
+  function carteCmd(c) {
+    const [texte, classe] = etape(c);
+    const enCours = ACTIFS.includes(c.statut);
+    const recu = (c.montant_achat || 0) - (c.commission_resto || 0);
+    const tel = String(c.livreur_tel || '').replace(/\D/g, '');
+    return `
+      <article class="cmd ${enCours ? '' : 'passee'} etat-${classe}">
+        <header><b>Commande n° ${c.id}</b><span>${heure(c.cree_le)}${c.client_prenom ? ` · pour ${esc(c.client_prenom)}` : ''}</span></header>
+        <ul>${String(c.description || '').split(/,\s*/).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+        <div class="cmd-argent">Le livreur vous remet <b>${fcfa(recu)}</b>${c.commission_resto ? `<small>plats ${fcfa(c.montant_achat)} − commission Yobalema ${fcfa(c.commission_resto)}</small>` : ''}</div>
+        <div class="cmd-etape">${esc(texte)}</div>
+        ${enCours && !c.resto_valide_le ? `<div class="cmd-boutons"><button class="btn btn-principal" data-valider="${c.id}">✓ Valider</button><button class="btn btn-refus" data-refuser="${c.id}">Refuser</button></div>` : ''}
+        ${enCours && c.resto_valide_le && c.statut !== 'recuperee' ? (c.plats_prets_le ? `<div class="cmd-ok">✓ Plats prêts depuis ${heure(c.plats_prets_le)}</div>` : `<button class="btn btn-principal btn-large" data-prets="${c.id}">Plats prêts</button>`) : ''}
+        ${enCours && tel ? `<a class="lien" href="tel:${tel}">Appeler ${esc(c.livreur_nom || 'le livreur')}</a>` : ''}
+      </article>`;
+  }
+  async function chargerCommandes() {
+    let liste;
+    try { liste = await api('GET', '/api/admin/commandes'); } catch (e) {
+      $('cmd-en-cours').innerHTML = `<p class="aide">${esc(e.message)}</p>`;
+      return;
+    }
+    const enCours = liste.filter((c) => ACTIFS.includes(c.statut));
+    const passees = liste.filter((c) => !ACTIFS.includes(c.statut));
+    const nouvelles = connues ? enCours.filter((c) => !connues.has(c.id)) : [];
+    connues = new Set(liste.map((c) => c.id));
+    if (nouvelles.length) { sonner(); toast(`Nouvelle commande : ${nouvelles[0].description}`); }
+    const aValider = enCours.filter((c) => !c.resto_valide_le).length;
+    $('nb-a-valider').hidden = !aValider;
+    $('nb-a-valider').textContent = aValider;
+    document.title = aValider ? `(${aValider}) Commandes à valider` : `Admin · ${(donnees && donnees.infos && donnees.infos.nom) || 'Restaurant'}`;
+    const aujourdhui = new Date().toDateString();
+    const livreesJour = liste.filter((c) => c.statut === 'livree' && new Date(c.livree_le || c.cree_le).toDateString() === aujourdhui);
+    const ventes = livreesJour.reduce((t, c) => t + (c.montant_achat || 0), 0);
+    const commission = livreesJour.reduce((t, c) => t + (c.commission_resto || 0), 0);
+    $('bilan-jour').innerHTML = `
+      <div><b>${enCours.length}</b><span>en cours</span></div>
+      <div><b>${livreesJour.length}</b><span>livrées aujourd'hui</span></div>
+      <div><b>${fcfa(ventes - commission)}</b><span>reçu aujourd'hui</span></div>`;
+    $('cmd-en-cours').innerHTML = enCours.map(carteCmd).join('') || '<p class="aide">Aucune commande en cours. Elles arrivent ici avec une sonnerie quand un client commande dans Yobalema → Food.</p>';
+    $('cmd-passees').innerHTML = passees.map(carteCmd).join('') || '<p class="aide">Rien pour le moment.</p>';
+  }
+  $('onglet-commandes').addEventListener('click', async (e) => {
+    const v = e.target.closest('[data-valider]');
+    const r = e.target.closest('[data-refuser]');
+    const p = e.target.closest('[data-prets]');
+    const b = v || r || p;
+    if (!b) return;
+    let corps;
+    if (r) {
+      const motif = prompt('Pourquoi refusez-vous ? (le client le verra, facultatif)', 'Plat indisponible');
+      if (motif === null) return;
+      corps = { motif };
+    }
+    const action = v ? 'valider' : r ? 'refuser' : 'prets';
+    b.disabled = true;
+    try {
+      await api('POST', `/api/admin/commandes/${b.dataset[v ? 'valider' : r ? 'refuser' : 'prets']}/${action}`, corps);
+      toast({ valider: 'Commande validée : les livreurs sont prévenus.', refuser: 'Commande refusée : le client est prévenu.', prets: 'Le livreur est prévenu que les plats sont prêts.' }[action]);
+      chargerCommandes();
+    } catch (err) { toast(err.message, true); b.disabled = false; }
+  });
+  // suivi des commandes : toutes les 15 s tant que la page admin est ouverte
+  const ancienAfficher = afficherEcran;
+  afficherEcran = function () { // eslint-disable-line no-func-assign
+    ancienAfficher();
+    clearInterval(minuteurCmd);
+    if (jeton) { preparerSon(); chargerCommandes(); minuteurCmd = setInterval(chargerCommandes, 15000); }
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && jeton) chargerCommandes(); });
 
   afficherEcran();
 })();

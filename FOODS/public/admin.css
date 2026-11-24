@@ -57,3 +57,29 @@
 .pastilles { display: inline-flex; }
 .pastilles i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; margin-left: -6px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
 .pastilles i:first-child { margin-left: 0; }
+
+/* Onglet Commandes */
+.pastille-cmd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: #d92d20; color: #fff; font-size: .78rem; }
+.bilan-jour { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+.bilan-jour div { padding: 14px; border-radius: var(--rayon); background: var(--carte); border: 1px solid var(--trait); text-align: center; }
+.bilan-jour b { display: block; font-size: 1.25rem; color: var(--terre); }
+.bilan-jour span { color: var(--encre-2); font-size: .85rem; }
+.titre-cmd { margin: 18px 2px 8px; font-size: 1.1rem; }
+.cmd { margin-bottom: 12px; padding: 16px; border-radius: var(--rayon); background: var(--carte); border: 1px solid var(--trait); border-left: 5px solid var(--terre); box-shadow: var(--ombre); }
+.cmd.passee { opacity: .75; border-left-color: var(--trait); box-shadow: none; }
+.cmd.etat-valider { border-left-color: #f79009; }
+.cmd header { display: flex; justify-content: space-between; gap: 8px; color: var(--encre-2); }
+.cmd header b { color: var(--encre); }
+.cmd ul { margin: 8px 0 10px; padding-left: 20px; font-size: 1.05rem; font-weight: 600; line-height: 1.5; }
+.cmd-argent { color: var(--encre-2); }
+.cmd-argent b { color: var(--encre); }
+.cmd-argent small { display: block; font-size: .82rem; }
+.cmd-etape { margin: 10px 0; padding: 9px 12px; border-radius: 12px; background: var(--creme); font-weight: 700; }
+.etat-valider .cmd-etape { background: #fff7e6; color: #b54708; }
+.etat-livree .cmd-etape { background: #ecfdf3; color: #067647; }
+.etat-annulee .cmd-etape { background: #fef3f2; color: #b42318; }
+.cmd-boutons { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+.btn-refus { background: #fff; color: #b42318; border: 2px solid #f3c1bb; }
+.cmd-ok { color: #067647; font-weight: 700; margin: 6px 0; }
+.cmd .lien { display: inline-block; margin-top: 8px; }
+@media (max-width: 480px) { .bilan-jour b { font-size: 1.05rem; } }

@@ -38,11 +38,21 @@
   <!-- Administration -->
   <main class="admin-cadre" id="ecran-admin" hidden>
     <div class="onglets-admin" role="tablist">
-      <button type="button" class="onglet actif" data-onglet="menu">Menu</button>
+      <button type="button" class="onglet actif" data-onglet="commandes">Commandes <span class="pastille-cmd" id="nb-a-valider" hidden></span></button>
+      <button type="button" class="onglet" data-onglet="menu">Menu</button>
       <button type="button" class="onglet" data-onglet="resto">Restaurant</button>
     </div>
 
-    <section id="onglet-menu">
+    <section id="onglet-commandes">
+      <div class="bilan-jour" id="bilan-jour"></div>
+      <button type="button" class="btn btn-secondaire" id="btn-son" hidden>🔔 Activer le son des nouvelles commandes</button>
+      <h2 class="titre-cmd">En cours</h2>
+      <div id="cmd-en-cours"></div>
+      <h2 class="titre-cmd">Dernières 24 heures</h2>
+      <div id="cmd-passees"></div>
+    </section>
+
+    <section id="onglet-menu" hidden>
       <div id="liste-categories"></div>
       <button type="button" class="btn btn-secondaire btn-large" id="ajouter-categorie">+ Ajouter une catégorie</button>
     </section>

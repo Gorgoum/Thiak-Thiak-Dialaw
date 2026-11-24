@@ -150,6 +150,25 @@ async function api(req, env, url) {
 
   if (m === 'GET' && p === '/api/admin/menu') return json(await lireMenu(db));
 
+  // Commandes du restaurant : gérées chez Yobalema (les clients commandent dans l'application Yobalema → Food).
+  // Le site parle à Yobalema de serveur à serveur, avec sa clé de liaison (jamais envoyée au téléphone du gérant).
+  if (p === '/api/admin/commandes' || p.startsWith('/api/admin/commandes/')) {
+    if (!env.YOBALEMA || !env.YOBALEMA_CLE) throw new Erreur(503, 'Liaison avec Yobalema non réglée : demandez la clé de liaison à Yobalema.');
+    let chemin = null;
+    let r2;
+    if (m === 'GET' && p === '/api/admin/commandes') chemin = '/api/restaurant/commandes';
+    else if (m === 'POST' && (r2 = p.match(/^\/api\/admin\/commandes\/(\d+)\/(valider|refuser|prets)$/))) chemin = `/api/restaurant/commandes/${r2[1]}/${r2[2]}`;
+    if (!chemin) throw new Erreur(404, 'Introuvable');
+    const rep = await env.YOBALEMA.fetch(new Request('https://yobalema' + chemin, {
+      method: m,
+      headers: { 'Content-Type': 'application/json', 'X-Cle-Restaurant': env.YOBALEMA_CLE },
+      body: m === 'POST' ? JSON.stringify(b) : undefined,
+    }));
+    const d = await rep.json().catch(() => ({}));
+    if (rep.status === 401) throw new Erreur(502, 'La clé de liaison avec Yobalema n\'est plus valable : demandez-en une nouvelle.');
+    return json(d, rep.status);
+  }
+
   if (m === 'PUT' && p === '/api/admin/infos') {
     const tel = (v) => String(v || '').replace(/\D/g, '').replace(/^221/, '').slice(0, 9);
     const lat = Number(b.position && b.position.lat);
