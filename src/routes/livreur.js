@@ -45,7 +45,7 @@ router.get('/courses-disponibles', a(async (req, res) => {
   const r = await query(
     `SELECT id, type, description, montant_achat, depart_lat, depart_lng, depart_repere,
             arrivee_lat, arrivee_lng, arrivee_repere, distance_km, prix, paiement, paiement_statut, cree_le, service, vehicule, frais_service, frais_achat,
-              restaurant_id, plats_prets_le, commission_resto
+              restaurant_id, plats_prets_le, commission_resto, resto_valide_le
      FROM courses WHERE statut = 'en_attente' AND (service = 'livraison' OR vehicule IN ($1, $2)) ORDER BY cree_le DESC LIMIT 50`,
     (({ 0: a, 1: b }) => [a, b || a])(gammesDuChauffeur(req.livreur.vehicule)) // chaque gamme à ses chauffeurs
   );
@@ -54,7 +54,7 @@ router.get('/courses-disponibles', a(async (req, res) => {
   // nom des restaurants partenaires (commandes de plats)
   const nomsResto = new Map((await query('SELECT id, nom FROM restaurants')).rows.map((x) => [x.id, x.nom]));
   // seulement les courses dans mon rayon (si ma position est connue) : pas de client qui attend des heures
-  const liste = r.rows.filter((c) => { const m = refusTropLoin(moi, { lat: c.depart_lat, lng: c.depart_lng }, p); return !m || moi.lat == null; }).map((c) => ({
+  const liste = r.rows.filter((c) => !c.restaurant_id || c.resto_valide_le).filter((c) => { const m = refusTropLoin(moi, { lat: c.depart_lat, lng: c.depart_lng }, p); return !m || moi.lat == null; }).map((c) => ({
     ...c,
     restaurant_nom: c.restaurant_id ? nomsResto.get(c.restaurant_id) || null : null,
     part_livreur: partage(c, p).part_livreur, // ce que gagnera le chauffeur
@@ -87,7 +87,8 @@ router.get('/gains', a(async (req, res) => {
 router.get('/argent', a(async (req, res) => res.json(await argent.argentLivreur(req.user.id))));
 
 router.post('/courses/:id/accepter', a(async (req, res) => {
-  const demande = (await query('SELECT service, vehicule, depart_lat, depart_lng FROM courses WHERE id = $1', [req.params.id])).rows[0];
+  const demande = (await query('SELECT service, vehicule, depart_lat, depart_lng, restaurant_id, resto_valide_le FROM courses WHERE id = $1', [req.params.id])).rows[0];
+  if (demande && demande.restaurant_id && !demande.resto_valide_le) return res.status(409).json({ erreur: 'Le restaurant n\'a pas encore validé cette commande' });
   if (demande && demande.service === 'trajet' && !peutFaire(req.livreur.vehicule, demande.vehicule)) {
     return res.status(409).json({ erreur: messageGamme(demande.vehicule) });
   }

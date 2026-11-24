@@ -114,7 +114,9 @@ router.post('/', a(async (req, res) => {
   const id = r.rows[0].id;
   if (resto) await query('UPDATE courses SET restaurant_id = $2, commission_resto = $3 WHERE id = $1', [id, resto.id, Math.round((montantAchat * (Number(resto.commission_pct) || 0)) / 100)]);
   const course = await lireCourse(id);
-  notifierNouvelleCourse(req.app.get('io'), course).catch((e) => console.error('Notification :', e.message));
+  // commande de restaurant : annoncée aux livreurs seulement quand le gérant l'a validée
+  if (!resto) notifierNouvelleCourse(req.app.get('io'), course).catch((e) => console.error('Notification :', e.message));
+  else req.app.get('io').to('admins').emit('courses:changement');
   res.status(201).json({ ...course, suivi_token: code });
 }));
 

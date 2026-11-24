@@ -6,18 +6,23 @@ const bcrypt = require('bcryptjs');
 const { query } = require('../db');
 const { normaliserTel, exiger, a } = require('../auth');
 const jwt = require('jsonwebtoken');
-const { SELECT_COURSE, diffuserMaj } = require('../courses-service');
+const crypto = require('crypto');
+const { SELECT_COURSE, diffuserMaj, lireCourse, notifierNouvelleCourse } = require('../courses-service');
 const push = require('../push');
 
 const SECRET = process.env.JWT_SECRET || 'dev-secret-a-changer';
 const texte = (v, max) => String(v ?? '').trim().slice(0, max);
 const ACTIFS = "('en_attente', 'attente_paiement', 'acceptee', 'recuperee')";
+const DELAI_VALIDATION_MIN = 10; // sans réponse du gérant : commande annulée
+/** Empreinte de la clé de liaison d'un site de restaurant (seule l'empreinte est gardée en base). */
+const hacherCle = (cle) => crypto.createHash('sha256').update(String(cle)).digest('hex');
 
 /** Ce que voit le restaurant d'une commande : les plats et le livreur, pas le téléphone ni l'adresse du client. */
 const vueCommande = (c) => ({
   id: c.id, statut: c.statut, description: c.description, montant_achat: c.montant_achat,
   cree_le: c.cree_le, acceptee_le: c.acceptee_le, arrive_le: c.arrive_le, recuperee_le: c.recuperee_le, livree_le: c.livree_le, annulee_le: c.annulee_le,
-  plats_prets_le: c.plats_prets_le, commission_resto: c.commission_resto || 0, client_prenom: String(c.client_nom || '').split(/\s+/)[0],
+  plats_prets_le: c.plats_prets_le, commission_resto: c.commission_resto || 0,
+  resto_valide_le: c.resto_valide_le || null, resto_refuse_le: c.resto_refuse_le || null, resto_motif: c.resto_motif || null, client_prenom: String(c.client_nom || '').split(/\s+/)[0],
   livreur_nom: c.livreur_nom || null, livreur_tel: c.livreur_tel || null, livreur_vehicule: c.livreur_vehicule || null,
 });
 
@@ -42,7 +47,15 @@ restaurant.post('/connexion', a(async (req, res) => {
   res.json({ token: jwt.sign({ id: r.id, role: 'restaurant', nom: r.nom }, SECRET, { expiresIn: '30d' }), restaurant: { id: r.id, nom: r.nom, code: r.code } });
 }));
 
-restaurant.use(exiger('restaurant'));
+// le restaurant est reconnu par son jeton (téléphone + PIN) ou par la clé de liaison de son site (serveur à serveur)
+restaurant.use(a(async (req, res, next) => {
+  const cle = req.headers['x-cle-restaurant'];
+  if (!cle) return exiger('restaurant')(req, res, next);
+  const r = (await query('SELECT id, nom FROM restaurants WHERE cle_hash = $1 AND actif', [hacherCle(cle)])).rows[0];
+  if (!r) return res.status(401).json({ erreur: 'Clé de liaison invalide' });
+  req.user = { id: r.id, role: 'restaurant', nom: r.nom };
+  next();
+}));
 
 restaurant.get('/moi', a(async (req, res) => {
   const r = (await query('SELECT id, nom, code, actif FROM restaurants WHERE id = $1', [req.user.id])).rows[0];
@@ -52,6 +65,7 @@ restaurant.get('/moi', a(async (req, res) => {
 
 // Commandes en cours, puis celles des dernières 24 h
 restaurant.get('/commandes', a(async (req, res) => {
+  await expirerCommandes(req.app.get('io'));
   const r = await query(
     `${SELECT_COURSE} WHERE c.restaurant_id = $1 AND (c.statut IN ${ACTIFS} OR c.cree_le > now() - interval '24 hours') ORDER BY c.cree_le DESC LIMIT 50`,
     [req.user.id]
@@ -59,13 +73,41 @@ restaurant.get('/commandes', a(async (req, res) => {
   res.json(r.rows.map(vueCommande));
 }));
 
+// Le gérant valide : la commande part aux livreurs proches du restaurant
+restaurant.post('/commandes/:id/valider', a(async (req, res) => {
+  const r = await query(
+    `UPDATE courses SET resto_valide_le = now()
+     WHERE id = $1 AND restaurant_id = $2 AND statut = 'en_attente' AND resto_valide_le IS NULL AND resto_refuse_le IS NULL RETURNING id`,
+    [req.params.id, req.user.id]
+  );
+  if (!r.rows.length) return res.status(409).json({ erreur: 'Commande déjà validée, refusée ou annulée' });
+  const io = req.app.get('io');
+  const course = await lireCourse(r.rows[0].id);
+  notifierNouvelleCourse(io, course).catch((e) => console.error('Notification :', e.message));
+  await diffuserMaj(io, course.id, { message: `${req.user.nom} a validé votre commande. Nous cherchons un livreur.`, notifierDest: false });
+  res.json({ ok: true });
+}));
+
+// Le gérant refuse (plat manquant, trop de monde…) : la commande est annulée et le client prévenu
+restaurant.post('/commandes/:id/refuser', a(async (req, res) => {
+  const motif = texte((req.body || {}).motif, 160) || null;
+  const r = await query(
+    `UPDATE courses SET statut = 'annulee', annulee_le = now(), resto_refuse_le = now(), resto_motif = $3
+     WHERE id = $1 AND restaurant_id = $2 AND statut = 'en_attente' AND livreur_id IS NULL AND resto_refuse_le IS NULL RETURNING id`,
+    [req.params.id, req.user.id, motif]
+  );
+  if (!r.rows.length) return res.status(409).json({ erreur: 'Commande déjà prise par un livreur, refusée ou annulée' });
+  await diffuserMaj(req.app.get('io'), r.rows[0].id, { message: `Désolé, ${req.user.nom} ne peut pas préparer votre commande${motif ? ` (${motif})` : ''}. Elle est annulée.`, notifierDest: false });
+  res.json({ ok: true });
+}));
+
 restaurant.post('/commandes/:id/prets', a(async (req, res) => {
   const r = await query(
     `UPDATE courses SET plats_prets_le = now()
-     WHERE id = $1 AND restaurant_id = $2 AND statut IN ('en_attente', 'acceptee') AND plats_prets_le IS NULL RETURNING id, livreur_id`,
+     WHERE id = $1 AND restaurant_id = $2 AND statut IN ('en_attente', 'acceptee') AND resto_valide_le IS NOT NULL AND plats_prets_le IS NULL RETURNING id, livreur_id`,
     [req.params.id, req.user.id]
   );
-  if (!r.rows.length) return res.status(409).json({ erreur: 'Commande déjà prête, partie ou annulée' });
+  if (!r.rows.length) return res.status(409).json({ erreur: 'Validez d\'abord la commande (ou elle est déjà prête, partie ou annulée)' });
   const io = req.app.get('io');
   await diffuserMaj(io, r.rows[0].id, { notifierClient: false, notifierDest: false });
   io.to('livreurs').emit('courses:changement');
@@ -75,6 +117,18 @@ restaurant.post('/commandes/:id/prets', a(async (req, res) => {
   res.json({ ok: true });
 }));
 
+
+/** Commandes de restaurant sans réponse du gérant depuis 10 min : annulées, le client est prévenu. */
+async function expirerCommandes(io) {
+  const r = await query(
+    `UPDATE courses SET statut = 'annulee', annulee_le = now(), resto_refuse_le = now(), resto_motif = 'le restaurant n''a pas répondu à temps'
+     WHERE restaurant_id IS NOT NULL AND statut = 'en_attente' AND resto_valide_le IS NULL AND resto_refuse_le IS NULL
+       AND livreur_id IS NULL AND cree_le < now() - interval '${DELAI_VALIDATION_MIN} minutes' RETURNING id`
+  );
+  for (const x of r.rows) {
+    await diffuserMaj(io, x.id, { message: 'Désolé, le restaurant n\'a pas répondu à temps : votre commande est annulée.', notifierDest: false }).catch(() => {});
+  }
+}
 
 /** Commandes d'un restaurant sur un mois (« 2026-11 ») : la liste et le bilan (ventes et commission des commandes livrées). */
 function bilanCommandes(lignes) {
@@ -123,6 +177,14 @@ gestion.get('/', a(async (req, res) => {
   const nb = new Map((await query('SELECT restaurant_id, COUNT(*) AS n FROM courses WHERE restaurant_id IS NOT NULL GROUP BY restaurant_id')).rows.map((x) => [x.restaurant_id, Number(x.n)]));
   res.json(r.rows.map((x) => ({ ...x, nb_commandes: nb.get(x.id) || 0 })));
 }));
+// Clé de liaison du site du restaurant : montrée une seule fois, seule son empreinte est gardée
+gestion.post('/:id/cle', a(async (req, res) => {
+  const cle = 'yrk_' + crypto.randomBytes(24).toString('hex');
+  const r = await query('UPDATE restaurants SET cle_hash = $2 WHERE id = $1 RETURNING id', [req.params.id, hacherCle(cle)]);
+  if (!r.rows.length) return res.status(404).json({ erreur: 'Restaurant introuvable' });
+  res.json({ cle });
+}));
+
 gestion.get('/:id/commandes', a(async (req, res) => {
   const [du, au] = bornesMois(req.query.mois);
   const r = await query(`${SELECT_COURSE} WHERE c.restaurant_id = $1 AND c.cree_le >= $2 AND c.cree_le < $3 ORDER BY c.cree_le DESC`, [req.params.id, du, au]);
@@ -162,4 +224,4 @@ publics.get('/', a(async (req, res) => {
   res.json(r.rows);
 }));
 
-module.exports = { restaurant, gestion, publics, vueCommande };
+module.exports = { restaurant, gestion, publics, vueCommande, expirerCommandes, hacherCle };

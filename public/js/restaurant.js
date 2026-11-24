@@ -50,7 +50,8 @@ const heure = (d) => (d ? new Date(d).toLocaleTimeString('fr-FR', { hour: '2-dig
 
 /** Où en est la commande, du point de vue du restaurant. */
 function etape(c) {
-  if (c.statut === 'annulee') return { texte: 'Annulée', classe: 'annulee' };
+  if (c.statut === 'annulee') return { texte: c.resto_refuse_le ? `Refusée${c.resto_motif ? ` : ${esc(c.resto_motif)}` : ''}` : 'Annulée par le client', classe: 'annulee' };
+  if (!c.resto_valide_le) return { texte: 'À valider : acceptez-vous cette commande ?', classe: 'en_attente' };
   if (c.statut === 'livree') return { texte: `Livrée à ${heure(c.livree_le)}`, classe: 'livree' };
   if (c.statut === 'recuperee') return { texte: `Partie avec ${esc(c.livreur_nom || 'le livreur')} à ${heure(c.recuperee_le)}`, classe: 'recuperee' };
   if (c.statut === 'acceptee' && c.arrive_le) return { texte: `${esc(c.livreur_nom || 'Le livreur')} est arrivé au restaurant`, classe: 'arrive' };
@@ -72,7 +73,8 @@ function carte(c) {
       <ul class="plats-commande">${plats}</ul>
       <div class="commande-total">Le livreur vous remet : <b>${fcfa(c.montant_achat - (c.commission_resto || 0))}</b>${c.commission_resto ? `<br><small class="meta">Plats ${fcfa(c.montant_achat)} − commission Yobalema ${fcfa(c.commission_resto)}</small>` : ''}</div>
       <div class="etape-resto ${e.classe}">${e.texte}</div>
-      ${enCours && c.statut !== 'recuperee' ? (c.plats_prets_le
+      ${enCours && !c.resto_valide_le ? `<div class="boutons-validation"><button class="primaire" data-valider="${c.id}">${ico('check')} Valider</button><button class="danger" data-refuser="${c.id}">${ico('x')} Refuser</button></div>` : ''}
+      ${enCours && c.resto_valide_le && c.statut !== 'recuperee' ? (c.plats_prets_le
         ? `<div class="prets-ok">${ico('circle-check', 'ic-sm')} Plats prêts depuis ${heure(c.plats_prets_le)}</div>`
         : `<button class="primaire" data-prets="${c.id}">${ico('check')} Plats prêts</button>`) : ''}
       ${enCours && tel ? `<a class="bouton" href="tel:${tel}">${ico('phone', 'ic-sm')} Appeler ${esc(c.livreur_nom || 'le livreur')}</a>` : ''}
@@ -99,6 +101,19 @@ async function charger() {
 }
 
 document.addEventListener('click', async (e) => {
+  const v = e.target.closest('[data-valider]');
+  const r = e.target.closest('[data-refuser]');
+  if (v || r) {
+    const motif = r ? prompt('Pourquoi refusez-vous ? (le client le verra, facultatif)', 'Plat indisponible') : null;
+    if (r && motif === null) return;
+    (v || r).disabled = true;
+    try {
+      await api('POST', `/api/restaurant/commandes/${(v || r).dataset[v ? 'valider' : 'refuser']}/${v ? 'valider' : 'refuser'}`, r ? { motif } : undefined);
+      toast(v ? 'Commande validée : les livreurs sont prévenus.' : 'Commande refusée : le client est prévenu.');
+      charger();
+    } catch (err) { toast(err.message, true); (v || r).disabled = false; }
+    return;
+  }
   const b = e.target.closest('[data-prets]');
   if (!b) return;
   b.disabled = true;

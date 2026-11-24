@@ -1015,7 +1015,8 @@ function carteCourse(c) {
         <div>${esc(c.arrivee_repere)}</div>
       </div>
       <div class="ligne-info">${ico(c.service === 'trajet' ? gamme(c.vehicule).icone : c.type === 'achat' ? 'shopping-bag' : 'package', 'ic-sm')} ${esc(c.description)}</div>
-      ${c.restaurant_id && !['livree', 'annulee', 'recuperee'].includes(c.statut) ? `<div class="ligne-info">${ico(c.plats_prets_le ? 'circle-check' : 'utensils', 'ic-sm')} ${esc(c.restaurant_nom || 'Le restaurant')}${c.plats_prets_le ? ' : vos plats sont prêts' : ' prépare vos plats'}</div>` : ''}
+      ${c.restaurant_id && !['livree', 'annulee', 'recuperee'].includes(c.statut) ? `<div class="ligne-info">${ico(c.plats_prets_le ? 'circle-check' : c.resto_valide_le ? 'utensils' : 'clock', 'ic-sm')} ${esc(c.restaurant_nom || 'Le restaurant')}${c.plats_prets_le ? ' : vos plats sont prêts' : c.resto_valide_le ? ' prépare vos plats' : ' doit valider votre commande…'}</div>` : ''}
+      ${c.restaurant_id && c.statut === 'annulee' && c.resto_refuse_le ? `<div class="ligne-info">${ico('info', 'ic-sm')} Commande refusée par ${esc(c.restaurant_nom || 'le restaurant')}${c.resto_motif ? ` : ${esc(c.resto_motif)}` : ''}</div>` : ''}
       ${c.type === 'achat' && c.montant_achat ? `<div class="ligne-info">${ico('banknote', 'ic-sm')} ${c.restaurant_id ? 'Prix des plats' : 'Budget achats'} : ${fcfa(c.montant_achat)}</div>` : ''}
       ${attente}
       ${c.livreur_nom && ['acceptee', 'recuperee'].includes(c.statut) ? blocPersonne(c.livreur_nom, c.livreur_tel, c.service === 'trajet' ? 'Votre chauffeur' : 'Votre livreur') : ''}

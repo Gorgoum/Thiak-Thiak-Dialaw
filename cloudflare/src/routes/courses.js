@@ -100,7 +100,9 @@ export function enregistrer(r) {
     const id = ins.rows[0].id;
     if (resto) await c.db.query('UPDATE courses SET restaurant_id = $2, commission_resto = $3 WHERE id = $1', [id, resto.id, Math.round((montantAchat * (Number(resto.commission_pct) || 0)) / 100)]);
     const course = await lireCourse(c, id);
-    c.attendre(notifierNouvelleCourse(c, course).catch((e) => console.error('Notification :', e.message)));
+    // commande de restaurant : annoncée aux livreurs seulement quand le gérant l'a validée
+    if (!resto) c.attendre(notifierNouvelleCourse(c, course).catch((e) => console.error('Notification :', e.message)));
+    else c.io.to('admins').emit('courses:changement');
     return json({ ...course, suivi_token: code }, 201);
   });
 

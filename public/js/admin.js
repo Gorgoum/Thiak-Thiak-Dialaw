@@ -155,7 +155,7 @@ async function chargerRestaurants() {
       <td>${Number(r.commission_pct ?? 10)} %</td>
       <td>${Number(r.nb_commandes) || 0}</td>
       <td>${r.actif ? '<span class="badge b-livree">Actif</span>' : '<span class="badge b-annulee">Désactivé</span>'}</td>
-      <td class="actions-ligne"><button data-commandes-resto="${r.id}">${ico('list', 'ic-sm')} Commandes</button><button data-modifier-resto="${r.id}">${ico('settings', 'ic-sm')} Modifier</button></td>
+      <td class="actions-ligne"><button data-commandes-resto="${r.id}">${ico('list', 'ic-sm')} Commandes</button><button data-cle-resto="${r.id}">${ico('shield-check', 'ic-sm')} Clé de liaison</button><button data-modifier-resto="${r.id}">${ico('settings', 'ic-sm')} Modifier</button></td>
     </tr>`).join('')}` : '<tr><td class="meta">Aucun restaurant pour le moment.</td></tr>';
 }
 /** Commandes d'un restaurant sur un mois : qui a commandé, quoi, combien, et la commission de Yobalema. */
@@ -476,6 +476,14 @@ document.getElementById('ajout-restaurant').onclick = () => fenetreRestaurant();
 document.getElementById('restaurants').addEventListener('click', (e) => {
   const b = e.target.closest('[data-modifier-resto]');
   if (b) fenetreRestaurant(restaurants.find((r) => r.id === Number(b.dataset.modifierResto)));
+  const cle = e.target.closest('[data-cle-resto]');
+  if (cle) {
+    const r = restaurants.find((x) => x.id === Number(cle.dataset.cleResto));
+    if (!confirm(`Créer une nouvelle clé de liaison pour ${r.nom} ? L'ancienne ne marchera plus : il faudra mettre la nouvelle dans le site du restaurant.`)) return;
+    api('POST', `/api/admin/restaurants/${r.id}/cle`).then((d) => ouvrirFenetre(`Clé de liaison · ${r.nom}`,
+      `<p>Copiez cette clé dans le site du restaurant (secret <b>YOBALEMA_CLE</b>). Elle ne sera <b>plus jamais affichée</b>.</p><p><code style="word-break:break-all;font-size:1rem">${esc(d.cle)}</code></p>`, null)).catch((err) => toast(err.message, true));
+    return;
+  }
   const cmd = e.target.closest('[data-commandes-resto]');
   if (cmd) fenetreCommandesResto(restaurants.find((r) => r.id === Number(cmd.dataset.commandesResto)));
 });

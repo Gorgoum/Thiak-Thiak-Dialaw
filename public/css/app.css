@@ -1574,3 +1574,7 @@ label.case input { width: 20px; height: 20px; margin: 0; }
 
 /* Admin : fenêtre large (commandes d un restaurant) */
 #fenetre.fenetre-large { width: min(1100px, 96vw); max-width: 96vw; }
+
+/* Espace restaurant : valider ou refuser une commande */
+.boutons-validation { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-bottom: 8px; }
+.boutons-validation button { min-height: 50px; }

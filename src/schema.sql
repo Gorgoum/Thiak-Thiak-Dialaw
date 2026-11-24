@@ -199,3 +199,9 @@ ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS site TEXT;
 -- Commission de Yobalema sur les plats des restaurants partenaires (en %), et son montant figé sur chaque commande.
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS commission_pct INTEGER NOT NULL DEFAULT 10;
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS commission_resto INTEGER NOT NULL DEFAULT 0;
+
+-- Validation des commandes par le gérant, et clé de liaison du site du restaurant avec Yobalema.
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS cle_hash TEXT;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS resto_valide_le TIMESTAMPTZ;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS resto_refuse_le TIMESTAMPTZ;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS resto_motif TEXT;

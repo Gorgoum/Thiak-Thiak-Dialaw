@@ -4,16 +4,44 @@
 import { HttpErreur, json, lireCorps, texte } from '../outils.js';
 import { MAINTENANT } from '../db.js';
 import { normaliserTel, signer, exiger, hacherPin, verifierPin, limiter, effacerLimite } from '../securite.js';
-import { SELECT_COURSE, diffuserMaj } from '../courses-service.js';
+import { SELECT_COURSE, diffuserMaj, lireCourse, notifierNouvelleCourse } from '../courses-service.js';
 import { envoyer } from '../push.js';
 
 const ACTIFS = "('en_attente', 'attente_paiement', 'acceptee', 'recuperee')";
+const DELAI_VALIDATION_MIN = 10; // sans réponse du gérant : commande annulée
+/** Empreinte SHA-256 de la clé de liaison d'un site de restaurant (seule l'empreinte est gardée en base). */
+export async function hacherCle(cle) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(cle))));
+  return [...h].map((o) => o.toString(16).padStart(2, '0')).join('');
+}
+/** Le restaurant est reconnu par son jeton (téléphone + PIN) ou par la clé de liaison de son site (serveur à serveur). */
+async function restaurantConnecte(req, c) {
+  const cle = req.headers.get('X-Cle-Restaurant');
+  if (!cle) return exiger(req, c, 'restaurant');
+  const r = (await c.db.query('SELECT id, nom FROM restaurants WHERE cle_hash = $1 AND actif = 1', [await hacherCle(cle)])).rows[0];
+  if (!r) throw new HttpErreur(401, 'Clé de liaison invalide');
+  c.user = { id: r.id, role: 'restaurant', nom: r.nom };
+  return c.user;
+}
+/** Commandes de restaurant sans réponse du gérant depuis 10 min : annulées, le client est prévenu. */
+export async function expirerCommandes(c) {
+  const limite = new Date(Date.now() - DELAI_VALIDATION_MIN * 60000).toISOString();
+  const r = await c.db.query(
+    `UPDATE courses SET statut = 'annulee', annulee_le = ${MAINTENANT}, resto_refuse_le = ${MAINTENANT}, resto_motif = 'le restaurant n''a pas répondu à temps'
+     WHERE restaurant_id IS NOT NULL AND statut = 'en_attente' AND resto_valide_le IS NULL AND resto_refuse_le IS NULL
+       AND livreur_id IS NULL AND cree_le < $1 RETURNING id`, [limite]
+  );
+  for (const x of r.rows) {
+    await diffuserMaj(c, x.id, { message: 'Désolé, le restaurant n\'a pas répondu à temps : votre commande est annulée.', notifierDest: false }).catch(() => {});
+  }
+}
 
 /** Ce que voit le restaurant d'une commande : les plats et le livreur, pas le téléphone ni l'adresse du client. */
 const vueCommande = (c) => ({
   id: c.id, statut: c.statut, description: c.description, montant_achat: c.montant_achat,
   cree_le: c.cree_le, acceptee_le: c.acceptee_le, arrive_le: c.arrive_le, recuperee_le: c.recuperee_le, livree_le: c.livree_le, annulee_le: c.annulee_le,
-  plats_prets_le: c.plats_prets_le, commission_resto: c.commission_resto || 0, client_prenom: String(c.client_nom || '').split(/\s+/)[0],
+  plats_prets_le: c.plats_prets_le, commission_resto: c.commission_resto || 0,
+  resto_valide_le: c.resto_valide_le || null, resto_refuse_le: c.resto_refuse_le || null, resto_motif: c.resto_motif || null, client_prenom: String(c.client_nom || '').split(/\s+/)[0],
   livreur_nom: c.livreur_nom || null, livreur_tel: c.livreur_tel || null, livreur_vehicule: c.livreur_vehicule || null,
 });
 
@@ -81,14 +109,15 @@ export function enregistrer(r) {
   });
 
   r.get('/api/restaurant/moi', async (req, c) => {
-    await exiger(req, c, 'restaurant');
+    await restaurantConnecte(req, c);
     const resto = (await c.db.query('SELECT id, nom, code, actif FROM restaurants WHERE id = $1', [c.user.id])).rows[0];
     if (!resto || !resto.actif) throw new HttpErreur(401, 'Compte introuvable ou désactivé');
     return json(resto);
   });
 
   r.get('/api/restaurant/commandes', async (req, c) => {
-    await exiger(req, c, 'restaurant');
+    await restaurantConnecte(req, c);
+    await expirerCommandes(c);
     const depuis = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     const res = await c.db.query(
       `${SELECT_COURSE} WHERE c.restaurant_id = $1 AND (c.statut IN ${ACTIFS} OR c.cree_le > $2) ORDER BY c.cree_le DESC LIMIT 50`,
@@ -97,14 +126,43 @@ export function enregistrer(r) {
     return json(res.rows.map(vueCommande));
   });
 
-  r.post('/api/restaurant/commandes/:id/prets', async (req, c) => {
-    await exiger(req, c, 'restaurant');
+  // Le gérant valide : la commande part aux livreurs proches du restaurant
+  r.post('/api/restaurant/commandes/:id/valider', async (req, c) => {
+    await restaurantConnecte(req, c);
     const res = await c.db.query(
-      `UPDATE courses SET plats_prets_le = ${MAINTENANT}
-       WHERE id = $1 AND restaurant_id = $2 AND statut IN ('en_attente', 'acceptee') AND plats_prets_le IS NULL RETURNING id, livreur_id`,
+      `UPDATE courses SET resto_valide_le = ${MAINTENANT}
+       WHERE id = $1 AND restaurant_id = $2 AND statut = 'en_attente' AND resto_valide_le IS NULL AND resto_refuse_le IS NULL RETURNING id`,
       [Number(c.params.id), c.user.id]
     );
-    if (!res.rows.length) throw new HttpErreur(409, 'Commande déjà prête, partie ou annulée');
+    if (!res.rows.length) throw new HttpErreur(409, 'Commande déjà validée, refusée ou annulée');
+    const course = await lireCourse(c, res.rows[0].id);
+    c.attendre(notifierNouvelleCourse(c, course).catch((e) => console.error('Notification :', e.message)));
+    await diffuserMaj(c, course.id, { message: `${c.user.nom} a validé votre commande. Nous cherchons un livreur.`, notifierDest: false });
+    return json({ ok: true });
+  });
+
+  // Le gérant refuse (plat manquant, trop de monde…) : la commande est annulée et le client prévenu
+  r.post('/api/restaurant/commandes/:id/refuser', async (req, c) => {
+    await restaurantConnecte(req, c);
+    const motif = texte((await lireCorps(req)).motif, 160) || null;
+    const res = await c.db.query(
+      `UPDATE courses SET statut = 'annulee', annulee_le = ${MAINTENANT}, resto_refuse_le = ${MAINTENANT}, resto_motif = $3
+       WHERE id = $1 AND restaurant_id = $2 AND statut = 'en_attente' AND livreur_id IS NULL AND resto_refuse_le IS NULL RETURNING id`,
+      [Number(c.params.id), c.user.id, motif]
+    );
+    if (!res.rows.length) throw new HttpErreur(409, 'Commande déjà prise par un livreur, refusée ou annulée');
+    await diffuserMaj(c, res.rows[0].id, { message: `Désolé, ${c.user.nom} ne peut pas préparer votre commande${motif ? ` (${motif})` : ''}. Elle est annulée.`, notifierDest: false });
+    return json({ ok: true });
+  });
+
+  r.post('/api/restaurant/commandes/:id/prets', async (req, c) => {
+    await restaurantConnecte(req, c);
+    const res = await c.db.query(
+      `UPDATE courses SET plats_prets_le = ${MAINTENANT}
+       WHERE id = $1 AND restaurant_id = $2 AND statut IN ('en_attente', 'acceptee') AND resto_valide_le IS NOT NULL AND plats_prets_le IS NULL RETURNING id, livreur_id`,
+      [Number(c.params.id), c.user.id]
+    );
+    if (!res.rows.length) throw new HttpErreur(409, 'Validez d\'abord la commande (ou elle est déjà prête, partie ou annulée)');
     await diffuserMaj(c, res.rows[0].id, { notifierClient: false, notifierDest: false });
     c.io.to('livreurs').emit('courses:changement');
     if (res.rows[0].livreur_id) {
@@ -119,6 +177,16 @@ export function enregistrer(r) {
     const res = await c.db.query('SELECT id, code, nom, telephone, lat, lng, adresse, actif, site, commission_pct, cree_le FROM restaurants ORDER BY nom');
     const nb = new Map((await c.db.query('SELECT restaurant_id, COUNT(*) AS n FROM courses WHERE restaurant_id IS NOT NULL GROUP BY restaurant_id')).rows.map((x) => [x.restaurant_id, Number(x.n)]));
     return json(res.rows.map((x) => ({ ...x, nb_commandes: nb.get(x.id) || 0 })));
+  });
+
+  // Clé de liaison du site du restaurant : montrée une seule fois, seule son empreinte est gardée
+  r.post('/api/admin/restaurants/:id/cle', async (req, c) => {
+    await exiger(req, c, 'admin');
+    const octets = crypto.getRandomValues(new Uint8Array(24));
+    const cle = 'yrk_' + [...octets].map((o) => o.toString(16).padStart(2, '0')).join('');
+    const res = await c.db.query('UPDATE restaurants SET cle_hash = $2 WHERE id = $1 RETURNING id', [Number(c.params.id), await hacherCle(cle)]);
+    if (!res.rows.length) throw new HttpErreur(404, 'Restaurant introuvable');
+    return json({ cle });
   });
 
   r.get('/api/admin/restaurants/:id/commandes', async (req, c) => {

@@ -16,6 +16,7 @@ import * as admin from './routes/admin.js';
 import { ASSETLINKS } from './applis-android.js';
 import * as divers from './routes/divers.js';
 import * as restaurant from './routes/restaurant.js';
+import { expirerCommandes } from './routes/restaurant.js';
 
 export { Diffusion } from './temps-reel.js';
 
@@ -65,6 +66,8 @@ export default {
     const attendre = (p) => ctx.waitUntil(p);
     const c = { env, url: new URL('https://planifie/'), attendre, db: creerDb(env.DB), io: creerIo(env, attendre) };
     ctx.waitUntil(releverPaiementsEnAttente(c));
+    // commandes de restaurant sans réponse du gérant → annulées, client prévenu
+    ctx.waitUntil(expirerCommandes(c).catch((e) => console.error('Expiration :', e.message)));
   },
 
   async fetch(req, env, ctx) {

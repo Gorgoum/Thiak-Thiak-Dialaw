@@ -141,7 +141,7 @@ export function enregistrer(r) {
     const res = await c.db.query(
       `SELECT id, type, description, montant_achat, depart_lat, depart_lng, depart_repere,
               arrivee_lat, arrivee_lng, arrivee_repere, distance_km, prix, paiement, paiement_statut, cree_le, service, vehicule, frais_service, frais_achat,
-              restaurant_id, plats_prets_le, commission_resto
+              restaurant_id, plats_prets_le, commission_resto, resto_valide_le
        FROM courses WHERE statut = 'en_attente' AND (service = 'livraison' OR vehicule IN ($1, $2)) ORDER BY cree_le DESC LIMIT 50`,
       (({ 0: a, 1: b }) => [a, b || a])(gammesDuChauffeur(moi.vehicule)) // chaque gamme à ses chauffeurs
     );
@@ -149,7 +149,7 @@ export function enregistrer(r) {
     // nom des restaurants partenaires (commandes de plats)
     const nomsResto = new Map((await c.db.query('SELECT id, nom FROM restaurants')).rows.map((x) => [x.id, x.nom]));
     // seulement les courses dans mon rayon (si ma position est connue) : pas de client qui attend des heures
-    const liste = res.rows.filter((x) => { const m = refusTropLoin(moi, { lat: x.depart_lat, lng: x.depart_lng }, p); return !m || moi.lat == null; }).map((x) => ({
+    const liste = res.rows.filter((x) => !x.restaurant_id || x.resto_valide_le).filter((x) => { const m = refusTropLoin(moi, { lat: x.depart_lat, lng: x.depart_lng }, p); return !m || moi.lat == null; }).map((x) => ({
       ...x,
       restaurant_nom: x.restaurant_id ? nomsResto.get(x.restaurant_id) || null : null,
       part_livreur: partage(x, p).part_livreur, // ce que gagnera le chauffeur
@@ -187,7 +187,8 @@ export function enregistrer(r) {
 
   r.post('/api/livreur/courses/:id/accepter', async (req, c) => {
     const moi = await livreur(req, c);
-    const demande = (await c.db.query('SELECT service, vehicule, depart_lat, depart_lng FROM courses WHERE id = $1', [Number(c.params.id)])).rows[0];
+    const demande = (await c.db.query('SELECT service, vehicule, depart_lat, depart_lng, restaurant_id, resto_valide_le FROM courses WHERE id = $1', [Number(c.params.id)])).rows[0];
+    if (demande && demande.restaurant_id && !demande.resto_valide_le) throw new HttpErreur(409, 'Le restaurant n\'a pas encore validé cette commande');
     if (demande && demande.service === 'trajet' && !peutFaire(moi.vehicule, demande.vehicule)) {
       throw new HttpErreur(409, messageGamme(demande.vehicule));
     }
