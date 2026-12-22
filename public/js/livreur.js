@@ -117,13 +117,16 @@ function majCarteCourse(c) {
     marqueursCourse[t].bindTooltip(esc(c[t + '_repere']), { direction: 'top', offset: [0, -40] });
   });
   majPositionSurCarte();
-  const cle = c.id + ':' + c.statut;
+  // paiement en ligne pas encore fait : le livreur attend sur place, pas de guidage (il démarre dès le paiement)
+  const enAttente = attentePaiement(c);
+  const cle = c.id + ':' + c.statut + (enAttente ? ':paiement' : '');
   if (cle !== cleCourse) {
     const avant = cleCourse;
     cleCourse = cle;
     // Guidage automatique : course acceptée → vers le départ ; colis récupéré → vers l'arrivée.
     // Il ne redémarre pas tout seul pour une étape que le livreur a quittée ou déjà atteinte.
-    if (Guidage.actif && avant && avant.startsWith(c.id + ':')) demarrerGuidage();
+    if (enAttente) { if (Guidage.actif) quitterGuidage(); else recadrerCourse(c); }
+    else if (Guidage.actif && avant && avant.startsWith(c.id + ':')) demarrerGuidage();
     else if (!Guidage.actif && Stock.get(CLE_NAV_QUITTE) !== cle) demarrerGuidage();
     else if (!Guidage.actif) recadrerCourse(c);
   }
@@ -279,14 +282,14 @@ function carteActive(c) {
   // course à payer en ligne, pas encore payée : le client paie maintenant (10 minutes au plus)
   const attendPaiement = c.paiement !== 'especes' && !payeEnLigne;
   const blocEncaisser = attendPaiement
-    ? `<div class="attente-client">${ico('loader-circle', 'tourne')} <div><b>En attente du paiement ${moyen} du client</b>
-        <small>Vous serez prévenu dès qu'il a payé. Ne récupérez pas le colis avant. Sans paiement dans les 10 minutes, la course est annulée et vous êtes libéré.</small></div></div>`
+    ? `<div class="attente-client">${ico('loader-circle', 'tourne')} <div><b>Ne partez pas encore : le client doit payer ${fcfa(c.montant_du || c.prix)} par ${moyen}</b>
+        <small>Vous serez prévenu dès qu'il a payé, et le guidage s'affichera. Sans paiement dans les 10 minutes, la course est annulée et vous êtes libéré.</small></div></div>`
     : payeEnLigne && !achats
       ? `<div class="devis paye-en-ligne" style="margin-top:10px">${ico('circle-check')} Course déjà payée par ${moyen} : <b>rien à encaisser</b></div>`
       : `<div class="devis" style="margin-top:10px">À encaisser : <span class="prix">${fcfa(aEncaisser)}</span>${detailEncaisser}</div>`;
   return `
     <div class="card course-active" data-service="${c.service || 'livraison'}">
-      <h2>Course en cours ${badge(c.statut, c.service)}</h2>
+      <h2>Course en cours ${badge(c.statut, c.service, c)}</h2>
       ${frise(c.statut, c.service)}
       ${trajet(c)}
       ${(() => {
@@ -308,13 +311,13 @@ function carteActive(c) {
           <a class="bouton" href="sms:+221${tel}?body=${texte}">${ico('message-square', 'ic-sm')} SMS</a></div></div>`;
       })()}
       ${blocEncaisser}
-      <div class="actions">
+      ${attendPaiement && versDepart ? '' : `<div class="actions">
         <button class="btn-primaire" data-guidage>${ico('navigation', 'ic-sm')} Guider jusqu'${versDepart ? 'au départ' : 'à l\'arrivée'}</button>
       </div>
       <a class="lien-secondaire" data-nav="${cible[0]},${cible[1]}" ${lienItineraire(cible[0], cible[1], maPosition)}>Ouvrir dans une autre application GPS</a>
-      ${etatAuto(c, versDepart, attendPaiement, aEncaisser)}
+      ${etatAuto(c, versDepart, attendPaiement, aEncaisser)}`}
       <div class="actions">
-        ${gpsActif() ? '' : boutonsSecours(c, versDepart, attendPaiement)}
+        ${gpsActif() || (attendPaiement && versDepart) ? '' : boutonsSecours(c, versDepart, attendPaiement)}
         ${versDepart ? `<button class="danger" data-etape="liberer" data-id="${c.id}">Me désister</button>` : ''}
       </div>
     </div>`;

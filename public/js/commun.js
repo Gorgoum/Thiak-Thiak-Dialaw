@@ -67,7 +67,11 @@ const STATUTS_TRAJET = {
   livree: 'Arrivé',
   annulee: 'Annulée',
 };
-const badge = (s, service = 'livraison') => `<span class="badge b-${s}">${(service === 'trajet' ? STATUTS_TRAJET : STATUTS)[s] || s}</span>`;
+/** Course acceptée par un chauffeur mais pas encore payée en ligne : il ne part qu'après le paiement. */
+const attentePaiement = (c) => !!c && c.statut === 'acceptee' && !!c.paiement && c.paiement !== 'especes' && c.paiement_statut !== 'paye';
+const badge = (s, service = 'livraison', c = null) => (attentePaiement(c)
+  ? '<span class="badge b-attente_paiement">Paiement attendu</span>'
+  : `<span class="badge b-${s}">${(service === 'trajet' ? STATUTS_TRAJET : STATUTS)[s] || s}</span>`);
 
 async function api(methode, url, corps) {
   const token = Stock.get(CLE_TOKEN());

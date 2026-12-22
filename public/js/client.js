@@ -1007,7 +1007,7 @@ function carteCourse(c) {
   if (c.statut === 'annulee') attente = `<div class="ligne-info">${ico('info', 'ic-sm')} Nous sommes désolés : aucun${c.service === 'trajet' ? 'e voiture n\'était disponible' : ' livreur n\'était disponible'}.</div>` + attente;
   return `
     <article class="course">
-      <div class="haut">${badge(c.statut, c.service)}<span class="prix-course">${fcfa(c.prix)}</span></div>
+      <div class="haut">${badge(c.statut, c.service, c)}<span class="prix-course">${fcfa(c.prix)}</span></div>
       ${frise(c.statut, c.service)}
       ${pourMoi ? `<div class="ligne-info pour-moi">${ico('package', 'ic-sm')} <b>Colis pour vous</b>${c.client_nom ? ` · envoyé par ${esc(c.client_nom)}` : ''}</div>` : ''}
       <div class="trajet">
@@ -1039,7 +1039,8 @@ const vehicules = new Map(); // id de course → { marqueur, ligne, anim }
 let courseSuivie = null;     // course affichée dans le bandeau « course en cours »
 let dejaCadre = null;        // id de la course déjà recadrée (on ne recadre qu'une fois, puis le client est libre)
 
-const enRoute = (c) => ['acceptee', 'recuperee'].includes(c.statut) && c.livreur_lat != null && c.livreur_lng != null;
+// le véhicule n'est montré en route qu'une fois la course payée (paiement en ligne)
+const enRoute = (c) => ['acceptee', 'recuperee'].includes(c.statut) && c.livreur_lat != null && c.livreur_lng != null && !attentePaiement(c);
 /** Le chauffeur va d'abord au départ (A), puis à l'arrivée (B) une fois le passager à bord / le colis récupéré. */
 const cibleCourse = (c) => (c.statut === 'recuperee'
   ? { lat: c.arrivee_lat, lng: c.arrivee_lng }
@@ -1215,7 +1216,11 @@ function afficherCourseActive() {
   const qui = esc(c.livreur_nom || (trajet ? 'Votre chauffeur' : 'Votre livreur'));
   let titre;
   let detail = '';
-  if (c.statut === 'acceptee' && c.arrive_le) {
+  const aPayer = attentePaiement(c);
+  if (aPayer) {
+    titre = `${qui} a accepté : payez pour qu'il parte`;
+    detail = `${c.paiement === 'orange_money' ? 'Orange Money' : 'Wave'} · ${fcfa(c.montant_du || c.prix)} · 10 minutes pour payer`;
+  } else if (c.statut === 'acceptee' && c.arrive_le) {
     titre = trajet ? `${qui} est arrivé, il vous attend` : `${qui} est arrivé au point de départ`;
   } else if (enRoute(c)) {
     const a = approche(c);
@@ -1240,13 +1245,15 @@ function afficherCourseActive() {
     </div>
     <div class="suivi-direct-actions">
       ${tel ? `<a class="btn-rond" href="tel:${tel}" aria-label="Appeler">${ico('phone')}</a>` : ''}
-      <button type="button" class="btn-rond" data-voir aria-label="Voir sur la carte">${ico('locate-fixed')}</button>
-      <button type="button" class="btn btn-ghost" data-details>Détails</button>
+      ${aPayer ? `<button type="button" class="btn btn-primaire" data-payer-direct>${ico('wallet', 'ic-sm')} Payer</button>`
+        : `<button type="button" class="btn-rond" data-voir aria-label="Voir sur la carte">${ico('locate-fixed')}</button>
+      <button type="button" class="btn btn-ghost" data-details>Détails</button>`}
     </div>`;
   el.classList.toggle('arrive', !!(c.statut === 'acceptee' && c.arrive_le));
   el.hidden = false;
 }
 $('suivi-direct').addEventListener('click', (e) => {
+  if (e.target.closest('[data-payer-direct]') && courseSuivie) { reprendrePaiement(courseSuivie.suivi_token); return; }
   if (e.target.closest('[data-details]')) { ouvrirTiroir(); chargerListe(); return; }
   if (e.target.closest('[data-voir]') && courseSuivie) {
     $('bloc-carte').scrollIntoView({ behavior: 'smooth', block: 'start' });

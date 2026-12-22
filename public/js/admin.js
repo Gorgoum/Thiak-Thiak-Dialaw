@@ -46,7 +46,7 @@ async function chargerCourses() {
       <td>${x.id}</td>
       <td><button data-gerer-course="${x.id}">${ico('settings', 'ic-sm')} Gérer</button></td>
       <td>${dateCourte(x.cree_le)}</td>
-      <td>${badge(x.statut, x.service)}</td>
+      <td>${badge(x.statut, x.service, x)}</td>
       <td><div class="trajet" style="margin:0"><div>${esc(x.depart_repere)}</div><div>${esc(x.arrivee_repere)}</div></div><span class="meta">${x.restaurant_nom ? `<span class="badge-resto">${ico('utensils', 'ic-sm')} ${esc(x.restaurant_nom)}</span> ` : ''}${ico(x.type === 'achat' ? 'shopping-bag' : 'package', 'ic-sm')} ${esc(x.description)}</span></td>
       <td>${esc(x.client_nom)}<br>${lienTel(x.client_tel)}</td>
       <td>${x.livreur_nom ? `${esc(x.livreur_nom)}<br>${lienTel(x.livreur_tel)}` : '–'}</td>

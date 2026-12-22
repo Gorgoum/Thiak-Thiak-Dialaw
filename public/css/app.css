@@ -1578,3 +1578,6 @@ label.case input { width: 20px; height: 20px; margin: 0; }
 /* Espace restaurant : valider ou refuser une commande */
 .boutons-validation { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-bottom: 8px; }
 .boutons-validation button { min-height: 50px; }
+
+/* Course acceptée, paiement en ligne pas encore fait */
+.badge.b-attente_paiement { background: #fff7e6; color: #b54708; }
