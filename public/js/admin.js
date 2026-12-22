@@ -91,18 +91,18 @@ async function chargerVersements() {
     <tr><th>Date</th><th>Pour</th><th>Montant</th><th>Moyen</th><th>État</th><th></th></tr>
     ${l.map((v) => `<tr>
       <td>${dateCourte(v.cree_le)}</td>
-      <td>${v.type === 'livreur' ? `Livreur : <b>${esc(v.livreur_nom || '')}</b>` : `Restaurant : <b>${esc(v.restaurant_nom || '')}</b><br><small class="meta">commande n° ${v.course_id}${v.commission ? ` · commission ${fcfa(v.commission)}` : ''}</small>`}</td>
+      <td>${v.type === 'livreur' ? `Livreur : <b>${esc(v.livreur_nom || '')}</b>${v.course_id ? `<br><small class="meta">course n° ${v.course_id}${v.commission ? ` · commission ${fcfa(v.commission)}` : ''}</small>` : ''}` : `Restaurant : <b>${esc(v.restaurant_nom || '')}</b><br><small class="meta">commande n° ${v.course_id}${v.commission ? ` · commission ${fcfa(v.commission)}` : ''}</small>`}</td>
       <td><b>${fcfa(v.montant)}</b>${v.frais ? `<br><small class="meta">frais ${fcfa(v.frais)}</small>` : ''}</td>
       <td>${v.fournisseur === 'wave' ? 'Wave' : 'Orange Money'}<br>${lienTel(v.telephone)}</td>
       <td><span class="badge ${v.statut === 'succeeded' ? 'b-livree' : ['failed', 'erreur', 'canceled'].includes(v.statut) ? 'b-annulee' : 'b-en_attente'}">${ETATS_VERSEMENT[v.statut] || v.statut}</span>${v.erreur ? `<br><small class="meta">${esc(v.erreur)}</small>` : ''}</td>
-      <td>${v.type === 'restaurant' && ['failed', 'erreur', 'canceled'].includes(v.statut) ? `<button data-relancer-versement="${v.course_id}">${ico('refresh-cw', 'ic-sm')} Relancer</button>` : ''}</td>
+      <td>${v.course_id && ['failed', 'erreur', 'canceled'].includes(v.statut) ? `<button data-relancer-versement="${v.course_id}" data-type="${v.type}">${ico('refresh-cw', 'ic-sm')} Relancer</button>` : ''}</td>
     </tr>`).join('')}` : '<tr><td class="vide">Aucun versement pour le moment.</td></tr>';
 }
 document.getElementById('versements').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-relancer-versement]');
   if (!b) return;
   b.disabled = true;
-  try { await api('POST', `/api/admin/versements/restaurant/${b.dataset.relancerVersement}/relancer`); toast('Versement relancé'); } catch (err) { toast(err.message, true); }
+  try { await api('POST', `/api/admin/versements/${b.dataset.type || 'restaurant'}/${b.dataset.relancerVersement}/relancer`); toast('Versement relancé'); } catch (err) { toast(err.message, true); }
   chargerVersements();
 });
 function fenetreVersement(l) {

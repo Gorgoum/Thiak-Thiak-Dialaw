@@ -235,3 +235,7 @@ ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS versement_fournisseur TEXT NOT 
 
 -- Compte de test : voit et accepte toutes les courses de sa gamme, à n'importe quelle distance.
 ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS testeur BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Le client confirme son arrivée : le chauffeur payé en ligne reçoit alors son versement Nangu.
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS client_confirme_le TIMESTAMPTZ;
+UPDATE courses SET client_confirme_le = coalesce(livree_le, cree_le) WHERE statut = 'livree' AND client_confirme_le IS NULL AND coalesce(livree_le, cree_le) < '2026-12-23';

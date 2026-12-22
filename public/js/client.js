@@ -978,6 +978,9 @@ function carteCourse(c) {
     if (enRoute(c)) actions.push(`<button data-voir-carte="${c.id}">${ico('map-pin', 'ic-sm')} Voir sur la carte</button>`);
     if (!enCours) actions.push(`<button class="btn-ghost" data-retirer="${code}">${ico('trash-2', 'ic-sm')} Retirer</button>`);
   }
+  // course payée en ligne qui arrive (ou arrivée) : le client confirme, le chauffeur reçoit alors son versement
+  const aConfirmer = !pourMoi && enLigne && paye && ['recuperee', 'livree'].includes(c.statut) && !c.client_confirme_le;
+  if (aConfirmer) actions.push(`<button class="btn-primaire pleine-largeur" data-confirmer="${code}">${ico('circle-check', 'ic-sm')} ${c.service === 'trajet' ? 'Je suis bien arrivé' : 'J\'ai bien reçu ma livraison'}</button>`);
   if (!pourMoi && aPayer) actions.push(`<button class="btn-primaire" data-payer="${code}">${ico('wallet', 'ic-sm')} Payer ${fcfa(c.montant_du || c.prix)}</button>`);
   // annulation possible tant que rien n'est payé (une course payée se règle avec Yobalema, qui rembourse)
   if (!pourMoi && !paye && (['en_attente', 'attente_paiement'].includes(c.statut) || (c.statut === 'acceptee' && enLigne))) {
@@ -1269,7 +1272,9 @@ var ETATS_ACTIFS = ['attente_paiement', 'en_attente', 'acceptee', 'recuperee'];
 var commandeEnCours = null; // var : lu par ouvrirAccueil() même avant cette ligne
 function afficherCommandeEnCours() {
   const avant = commandeEnCours;
-  commandeEnCours = derniereListe.find((c) => ETATS_ACTIFS.includes(c.statut)) || null;
+  commandeEnCours = derniereListe.find((c) => ETATS_ACTIFS.includes(c.statut))
+    || derniereListe.find((c) => c.statut === 'livree' && c.paiement !== 'especes' && c.paiement_statut === 'paye' && !c.client_confirme_le
+      && Date.now() - new Date(c.livree_le).getTime() < 2 * 3600 * 1000) || null;
   const el = $('course-focus');
   document.body.classList.toggle('commande-en-cours', !!commandeEnCours);
   majPointsCommande();
@@ -1370,6 +1375,9 @@ async function clicCourse(e) {
       fermerTiroir();
       if (c) { $('bloc-carte').scrollIntoView({ behavior: 'smooth', block: 'start' }); recadrerSurVehicule(c); }
       return;
+    } else if (b.dataset.confirmer) {
+      await api('POST', `/api/courses/suivi/${encodeURIComponent(b.dataset.confirmer)}/confirmer`);
+      toast('Merci ! Votre chauffeur est payé. Bonne journée.');
     } else if (b.dataset.payer) {
       reprendrePaiement(b.dataset.payer);
       return;

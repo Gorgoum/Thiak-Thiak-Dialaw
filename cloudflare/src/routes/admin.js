@@ -346,9 +346,9 @@ export function enregistrerGestion(r) {
     const t = c.url.searchParams.get('type');
     return json(await versements.listerVersements(c, { type: ['livreur', 'restaurant'].includes(t) ? t : null }));
   });
-  r.post('/api/admin/versements/restaurant/:courseId/relancer', async (req, c) => {
+  r.post('/api/admin/versements/:type/:courseId/relancer', async (req, c) => {
     await exigerAdmin(req, c);
-    return json(await versements.relancerVersementRestaurant(c, Number(c.params.courseId)), 201);
+    return json(await versements.relancerVersementRestaurant(c, Number(c.params.courseId), c.params.type === 'livreur' ? 'livreur' : 'restaurant'), 201);
   });
   r.post('/api/admin/courses/:id/rembourser-nangu', async (req, c) => {
     await exigerAdmin(req, c);

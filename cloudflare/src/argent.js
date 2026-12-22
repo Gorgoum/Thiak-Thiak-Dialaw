@@ -41,10 +41,6 @@ export async function inscrireCoursesLivrees(c, courseId = null) {
       [course.livreur_id, course.id, m.montant, course.prix, m.commission, course.paiement, m.libelle, course.livree_le,
         m.frais_plateforme, m.frais_paiement, m.part_livreur, m.gain_plateforme]
     );
-    // commande de plats payée en ligne : Nangu verse au restaurant le prix moins la commission
-    if (course.restaurant_id && m.en_ligne && c.attendre) {
-      c.attendre(import('./versements.js').then((v) => v.verserRestaurant(c, course.id)).catch((e) => console.error('Versement restaurant :', e.message)));
-    }
   }
 }
 

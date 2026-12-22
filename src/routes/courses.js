@@ -160,6 +160,12 @@ async function idDepuisCode(code) {
 // Annulation par le client : possible tant qu'il n'a rien payé
 // (y compris quand un livreur a accepté une course à payer en ligne et attend le paiement).
 // Une course déjà payée ne s'annule plus ici : l'argent est sur le compte de la plateforme, c'est l'admin qui rembourse.
+// Le client confirme son arrivée (ou la réception) : course payée en ligne → le chauffeur reçoit son versement
+router.post('/suivi/:code/confirmer', a(async (req, res) => {
+  try { res.json(await require('../versements').confirmerArriveeClient(req.app.get('io'), req.params.code)); }
+  catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }
+}));
+
 router.post('/suivi/:code/annuler', a(async (req, res) => {
   const avant = (await query('SELECT id, statut, paiement, paiement_statut, livreur_id FROM courses WHERE suivi_token = $1', [String(req.params.code)])).rows[0];
   if (!avant) return res.status(404).json({ erreur: 'Course introuvable' });

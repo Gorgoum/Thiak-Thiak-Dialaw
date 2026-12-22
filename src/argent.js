@@ -52,8 +52,6 @@ async function inscrireCoursesLivrees(courseId = null) {
     } catch (e) {
       if (e.code !== '23505') throw e; // déjà inscrite entre-temps
     }
-    // commande de plats payée en ligne : Nangu verse au restaurant le prix moins la commission
-    if (c.restaurant_id && m.en_ligne) require('./versements').verserRestaurant(c.id).catch((e) => console.error('Versement restaurant :', e.message));
   }
 }
 

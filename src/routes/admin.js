@@ -337,8 +337,8 @@ router.post('/livreurs/:id/verser', a(async (req, res) => {
   catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }
 }));
 router.get('/versements', a(async (req, res) => res.json(await versements.listerVersements({ type: ['livreur', 'restaurant'].includes(req.query.type) ? req.query.type : null }))));
-router.post('/versements/restaurant/:courseId/relancer', a(async (req, res) => {
-  try { res.status(201).json(await versements.relancerVersementRestaurant(Number(req.params.courseId))); }
+router.post('/versements/:type/:courseId/relancer', a(async (req, res) => {
+  try { res.status(201).json(await versements.relancerVersementRestaurant(Number(req.params.courseId), req.params.type === 'livreur' ? 'livreur' : 'restaurant')); }
   catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }
 }));
 router.post('/courses/:id/rembourser-nangu', a(async (req, res) => {

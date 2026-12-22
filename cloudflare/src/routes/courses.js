@@ -7,6 +7,7 @@ import { SELECT_COURSE, lireCourse, notifierNouvelleCourse, diffuserMaj } from '
 import * as nangu from '../nangu.js';
 import * as paiements from '../paiements.js';
 import { envoyer } from '../push.js';
+import { confirmerArriveeClient } from '../versements.js';
 
 const MAX_PAR_HEURE = 10;          // demandes par adresse IP
 const MSG_DEJA_EN_COURS = "Vous avez déjà une commande en cours. Attendez qu'elle soit terminée, ou annulez-la, avant d'en passer une autre.";
@@ -133,6 +134,9 @@ export function enregistrer(r) {
 
   // Annulation par le client : possible tant qu'il n'a rien payé (y compris quand un livreur attend son paiement).
   // Une course déjà payée ne s'annule plus ici : c'est l'admin qui rembourse.
+  // Le client confirme son arrivée (ou la réception) : course payée en ligne → le chauffeur reçoit son versement
+  r.post('/api/courses/suivi/:code/confirmer', async (req, c) => json(await confirmerArriveeClient(c, c.params.code)));
+
   r.post('/api/courses/suivi/:code/annuler', async (req, c) => {
     const avant = (await c.db.query('SELECT id, statut, paiement, paiement_statut, livreur_id FROM courses WHERE suivi_token = $1', [c.params.code])).rows[0];
     if (!avant) throw new HttpErreur(404, 'Course introuvable');

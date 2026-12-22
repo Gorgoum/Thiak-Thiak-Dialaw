@@ -481,7 +481,7 @@ function afficherApp(u) {
     } else if (c && c.livreur_id && c.statut === 'livree' && recent(c.livree_le)) {
       bip();
       const reste = (c.paiement_statut === 'paye' ? 0 : c.prix) + (c.type === 'achat' && !(c.restaurant_id && c.paiement_statut === 'paye') ? (c.montant_achat || 0) : 0);
-      toast(`${c.service === 'trajet' ? 'Arrivé à destination' : 'Livraison terminée'} ✓${reste ? ` Encaissez ${fcfa(reste)}.` : ''}`);
+      toast(`${c.service === 'trajet' ? 'Arrivé à destination' : 'Livraison terminée'} ✓${reste ? ` Encaissez ${fcfa(reste)}.` : ''}${c.paiement_statut === 'paye' ? ' Dès que le client confirme, votre part vous est versée automatiquement.' : ''}`);
     }
     // course à payer en ligne : le livreur sait tout de suite si le client a payé, ou s'il a renoncé
     if (c && c.statut === 'acceptee' && c.paiement_statut === 'paye' && c.paye_le && Date.now() - new Date(c.paye_le).getTime() < 60000) {

@@ -17,7 +17,7 @@ import { ASSETLINKS } from './applis-android.js';
 import * as divers from './routes/divers.js';
 import * as restaurant from './routes/restaurant.js';
 import { expirerCommandes } from './routes/restaurant.js';
-import { releverVersements, releverRemboursements } from './versements.js';
+import { releverVersements, releverRemboursements, confirmerDOffice } from './versements.js';
 
 export { Diffusion } from './temps-reel.js';
 
@@ -72,6 +72,8 @@ export default {
     // versements et remboursements Nangu pas encore confirmés (secours au webhook)
     ctx.waitUntil(releverVersements(c).catch((e) => console.error('Relève versements :', e.message)));
     ctx.waitUntil(releverRemboursements(c).catch((e) => console.error('Relève remboursements :', e.message)));
+    // course payée en ligne non confirmée par le client 2 h après la fin : chauffeur payé quand même
+    ctx.waitUntil(confirmerDOffice(c).catch((e) => console.error('Confirmation d\'office :', e.message)));
   },
 
   async fetch(req, env, ctx) {

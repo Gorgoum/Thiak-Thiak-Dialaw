@@ -116,6 +116,7 @@ setInterval(() => {
   const v = require('./versements');
   v.releverVersements().catch((e) => console.error('Relève versements :', e.message));
   v.releverRemboursements(io).catch((e) => console.error('Relève remboursements :', e.message));
+  v.confirmerDOffice().catch((e) => console.error('Confirmation d\'office :', e.message));
 }, 60000).unref();
 
 server.listen(PORT, '0.0.0.0', () => {

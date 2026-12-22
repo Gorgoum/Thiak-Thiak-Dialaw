@@ -10,7 +10,7 @@ import { MAINTENANT } from './db.js';
 import { HttpErreur } from './outils.js';
 import * as nangu from './nangu.js';
 import { diffuserMaj } from './courses-service.js';
-import { solde } from './argent.js';
+import { solde, inscrireCoursesLivrees } from './argent.js';
 
 const fcfa = (n) => Number(n || 0).toLocaleString('fr-FR') + ' FCFA';
 const FOURNISSEURS = ['wave', 'orange_money'];
@@ -29,8 +29,14 @@ export async function verserLivreur(c, livreurId, { fournisseur, adminId }) {
   if (!FOURNISSEURS.includes(fournisseur)) throw new HttpErreur(400, 'Choisissez Wave ou Orange Money');
   const enCours = (await c.db.query(`SELECT id FROM versements WHERE livreur_id = $1 AND statut IN ('pending', 'processing', 'requires_review')`, [livreurId])).rows[0];
   if (enCours) throw new HttpErreur(409, 'Un versement à ce livreur est déjà en cours');
-  const s = await solde(c, livreurId);
-  if (s <= 0) throw new HttpErreur(400, 'La plateforme ne doit rien à ce livreur');
+  const toutDu = await solde(c, livreurId);
+  // les courses payées en ligne pas encore confirmées par le client seront versées automatiquement : pas deux fois
+  const attendu = Number((await c.db.query(
+    `SELECT coalesce(sum(m.montant), 0) AS n FROM mouvements m JOIN courses co ON co.id = m.course_id
+     WHERE m.livreur_id = $1 AND m.type = 'course' AND co.paiement <> 'especes' AND co.paiement_statut = 'paye'
+       AND co.client_confirme_le IS NULL`, [livreurId])).rows[0].n) || 0;
+  const s = toutDu - attendu;
+  if (s <= 0) throw new HttpErreur(400, attendu ? 'Ce qui reste dû sera versé automatiquement quand les clients auront confirmé leur arrivée' : 'La plateforme ne doit rien à ce livreur');
   if (!nangu.actif(c.env)) throw new HttpErreur(400, 'Paiement en ligne non configuré (clé Nangu absente)');
   const reference = `YOB-LIV-${livreurId}-${Date.now().toString(36)}`;
   let p;
@@ -56,12 +62,12 @@ export async function verserRestaurant(c, courseId) {
      FROM courses co JOIN restaurants r ON r.id = co.restaurant_id WHERE co.id = $1`, [Number(courseId)]
   )).rows[0];
   if (!x || x.statut !== 'livree' || x.paiement === 'especes' || x.paiement_statut !== 'paye') return null;
-  if ((await c.db.query(`SELECT id FROM versements WHERE course_id = $1 AND statut NOT IN ('failed', 'canceled', 'erreur')`, [x.id])).rows.length) return null;
+  if ((await c.db.query(`SELECT id FROM versements WHERE course_id = $1 AND type = 'restaurant' AND statut NOT IN ('failed', 'canceled', 'erreur')`, [x.id])).rows.length) return null;
   const montant = Math.max(0, (Number(x.montant_achat) || 0) - (Number(x.commission_resto) || 0));
   if (!montant) return null;
   const telephone = x.versement_tel || x.resto_tel;
   const fournisseur = FOURNISSEURS.includes(x.versement_fournisseur) ? x.versement_fournisseur : 'wave';
-  const essais = Number((await c.db.query('SELECT COUNT(*) AS n FROM versements WHERE course_id = $1', [x.id])).rows[0].n) || 0;
+  const essais = Number((await c.db.query("SELECT COUNT(*) AS n FROM versements WHERE course_id = $1 AND type = 'restaurant'", [x.id])).rows[0].n) || 0;
   const ref = essais ? `YOB-RESTO-${x.id}-${essais + 1}` : `YOB-RESTO-${x.id}`;
   try {
     const p = await nangu.creerVersement(c.env, {
@@ -84,6 +90,73 @@ export async function verserRestaurant(c, courseId) {
   }
 }
 
+/** Course payée en ligne et terminée : Nangu verse au chauffeur le prix de la course moins la commission de la console. */
+export async function verserChauffeurCourse(c, courseId) {
+  const x = (await c.db.query(
+    `SELECT co.id, co.statut, co.paiement, co.paiement_statut, co.nangu_id, co.prix, co.frais_service, co.frais_achat, co.livreur_id,
+            u.nom AS livreur_nom, u.telephone AS livreur_tel
+     FROM courses co JOIN utilisateurs u ON u.id = co.livreur_id WHERE co.id = $1`, [Number(courseId)]
+  )).rows[0];
+  if (!x || x.statut !== 'livree' || x.paiement === 'especes' || x.paiement_statut !== 'paye') return null;
+  if ((await c.db.query(`SELECT id FROM versements WHERE course_id = $1 AND type = 'livreur' AND statut NOT IN ('failed', 'canceled', 'erreur')`, [x.id])).rows.length) return null;
+  const prixCourse = Math.max(0, (Number(x.prix) || 0) - (Number(x.frais_service) || 0) - (Number(x.frais_achat) || 0));
+  if (!prixCourse) return null;
+  const fournisseur = FOURNISSEURS.includes(x.paiement) ? x.paiement : 'wave';
+  const essais = Number((await c.db.query("SELECT COUNT(*) AS n FROM versements WHERE course_id = $1 AND type = 'livreur'", [x.id])).rows[0].n) || 0;
+  const ref = essais ? `YOB-COURSE-${x.id}-${essais + 1}` : `YOB-COURSE-${x.id}`;
+  try {
+    const p = await nangu.creerVersement(c.env, {
+      product_amount: prixCourse, payment: x.nangu_id, reference: ref, provider: fournisseur,
+      recipient: { phone: x.livreur_tel, name: x.livreur_nom },
+      description: `Yobalema : course n° ${x.id}`,
+      metadata: { course_id: String(x.id), livreur_id: String(x.livreur_id) },
+    });
+    const b = p.breakdown || {};
+    return (await c.db.query(
+      `INSERT INTO versements (nangu_id, type, livreur_id, course_id, telephone, fournisseur, montant, commission, frais, statut, reference)
+       VALUES ($1, 'livreur', $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [p.id, x.livreur_id, x.id, x.livreur_tel, fournisseur, p.amount || prixCourse, b.commission ?? null, p.fee ?? b.operator_fee ?? null, p.status || 'pending', ref]
+    )).rows[0];
+  } catch (e) {
+    return (await c.db.query(
+      `INSERT INTO versements (type, livreur_id, course_id, telephone, fournisseur, montant, statut, erreur, reference)
+       VALUES ('livreur', $1, $2, $3, $4, $5, 'erreur', $6, $7) RETURNING *`,
+      [x.livreur_id, x.id, x.livreur_tel, fournisseur, prixCourse, raison(e), ref]
+    )).rows[0];
+  }
+}
+
+export async function verserApresConfirmation(c, courseId) {
+  const chauffeur = await verserChauffeurCourse(c, courseId).catch((e) => { console.error('Versement chauffeur :', e.message); return null; });
+  const resto = await verserRestaurant(c, courseId).catch((e) => { console.error('Versement restaurant :', e.message); return null; });
+  return { chauffeur, resto };
+}
+
+export async function confirmerArriveeClient(c, code) {
+  const x = (await c.db.query('SELECT id, statut, client_confirme_le FROM courses WHERE suivi_token = $1', [String(code)])).rows[0];
+  if (!x) throw new HttpErreur(404, 'Course introuvable');
+  if (x.client_confirme_le) return { deja: true };
+  if (!['recuperee', 'livree'].includes(x.statut)) throw new HttpErreur(409, 'La course n\'est pas encore en route vers vous');
+  if (x.statut === 'recuperee') {
+    await c.db.query(`UPDATE courses SET statut = 'livree', livree_le = ${MAINTENANT} WHERE id = $1 AND statut = 'recuperee'`, [x.id]);
+    await inscrireCoursesLivrees(c, x.id);
+  }
+  await c.db.query(`UPDATE courses SET client_confirme_le = ${MAINTENANT} WHERE id = $1 AND client_confirme_le IS NULL`, [x.id]);
+  await diffuserMaj(c, x.id, { notifierClient: false });
+  return verserApresConfirmation(c, x.id);
+}
+
+export async function confirmerDOffice(c) {
+  const limite = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  const r = await c.db.query(
+    `UPDATE courses SET client_confirme_le = ${MAINTENANT}
+     WHERE statut = 'livree' AND client_confirme_le IS NULL AND paiement <> 'especes' AND paiement_statut = 'paye'
+       AND livree_le < $1 RETURNING id`, [limite]
+  );
+  for (const x of r.rows) await verserApresConfirmation(c, x.id);
+  return r.rows.length;
+}
+
 export async function appliquerVersement(c, p) {
   if (!p || !p.id) return false;
   const v = (await c.db.query('SELECT * FROM versements WHERE nangu_id = $1', [p.id])).rows[0];
@@ -95,9 +168,13 @@ export async function appliquerVersement(c, p) {
   if (p.status === 'succeeded' && v.type === 'livreur' && !v.regle) {
     const r = await c.db.query('UPDATE versements SET regle = 1 WHERE id = $1 AND regle = 0 RETURNING id', [v.id]);
     if (r.rows.length) {
+      // versement d'une course : il solde ce que le registre devait pour cette course (commission de la console Nangu)
+      const duCourse = v.course_id ? (await c.db.query("SELECT montant FROM mouvements WHERE course_id = $1 AND type = 'course'", [v.course_id])).rows[0] : null;
+      const verse = Number(p.amount) || v.montant;
       await c.db.query(
         `INSERT INTO mouvements (livreur_id, type, montant, libelle, reference, admin_id) VALUES ($1, 'reglement', $2, $3, $4, $5)`,
-        [v.livreur_id, -(Number(p.amount) || v.montant), `Versé au livreur par ${v.fournisseur === 'wave' ? 'Wave' : 'Orange Money'} (Nangu)`, p.id, v.admin_id]
+        [v.livreur_id, -(duCourse ? Number(duCourse.montant) : verse),
+          `${v.course_id ? `Course n° ${v.course_id} : ` : ''}${verse.toLocaleString('fr-FR')} FCFA versés par ${v.fournisseur === 'wave' ? 'Wave' : 'Orange Money'} (Nangu)`, p.id, v.admin_id]
       );
     }
   }
@@ -113,8 +190,15 @@ export async function releverVersements(c) {
   return r.rows.length;
 }
 
-export async function relancerVersementRestaurant(c, courseId) {
-  const dernier = (await c.db.query('SELECT statut FROM versements WHERE course_id = $1 ORDER BY id DESC LIMIT 1', [Number(courseId)])).rows[0];
+export async function relancerVersementRestaurant(c, courseId, type = 'restaurant') {
+  if (type === 'livreur') {
+    const d = (await c.db.query("SELECT statut FROM versements WHERE course_id = $1 AND type = 'livreur' ORDER BY id DESC LIMIT 1", [Number(courseId)])).rows[0];
+    if (d && !['erreur', 'failed', 'canceled'].includes(d.statut)) throw new HttpErreur(409, 'Un versement est déjà en cours ou fait pour cette course');
+    const v = await verserChauffeurCourse(c, courseId);
+    if (!v) throw new HttpErreur(400, 'Cette course ne donne pas lieu à un versement (pas terminée ou pas payée en ligne)');
+    return v;
+  }
+  const dernier = (await c.db.query("SELECT statut FROM versements WHERE course_id = $1 AND type = 'restaurant' ORDER BY id DESC LIMIT 1", [Number(courseId)])).rows[0];
   if (dernier && !['erreur', 'failed', 'canceled'].includes(dernier.statut)) throw new HttpErreur(409, 'Un versement est déjà en cours ou fait pour cette commande');
   const v = await verserRestaurant(c, courseId);
   if (!v) throw new HttpErreur(400, 'Cette commande ne donne pas lieu à un versement (pas livrée, pas payée en ligne ou sans restaurant)');
