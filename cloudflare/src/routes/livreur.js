@@ -12,7 +12,7 @@ import * as argent from '../argent.js';
 /** Livreur connecté ET validé par l'admin. */
 async function livreur(req, c) {
   await exiger(req, c, 'livreur');
-  const u = (await c.db.query('SELECT id, actif, lat, lng, vehicule, position_maj FROM utilisateurs WHERE id = $1', [c.user.id])).rows[0];
+  const u = (await c.db.query('SELECT id, actif, lat, lng, vehicule, position_maj, testeur FROM utilisateurs WHERE id = $1', [c.user.id])).rows[0];
   if (!u) throw new HttpErreur(401, 'Compte introuvable');
   if (!u.actif) throw new HttpErreur(403, 'Votre compte livreur attend la validation de l\'administrateur');
   return u;
@@ -23,6 +23,7 @@ async function livreur(req, c) {
  * Lance une erreur 409 avec un message clair s'il est trop loin.
  */
 async function exigerSurPlace(req, c, moi, id, versArrivee) {
+  if (moi && moi.testeur) return; // compte de test : pas besoin d'être sur place
   const x = (await c.db.query(
     'SELECT depart_lat, depart_lng, depart_repere, arrivee_lat, arrivee_lng, arrivee_repere FROM courses WHERE id = $1 AND livreur_id = $2',
     [id, c.user.id]
@@ -149,7 +150,7 @@ export function enregistrer(r) {
     // nom des restaurants partenaires (commandes de plats)
     const nomsResto = new Map((await c.db.query('SELECT id, nom FROM restaurants')).rows.map((x) => [x.id, x.nom]));
     // seulement les courses dans mon rayon (si ma position est connue) : pas de client qui attend des heures
-    const liste = res.rows.filter((x) => !x.restaurant_id || x.resto_valide_le).filter((x) => { const m = refusTropLoin(moi, { lat: x.depart_lat, lng: x.depart_lng }, p); return !m || moi.lat == null; }).map((x) => ({
+    const liste = res.rows.filter((x) => !x.restaurant_id || x.resto_valide_le).filter((x) => { if (moi.testeur) return true; const m = refusTropLoin(moi, { lat: x.depart_lat, lng: x.depart_lng }, p); return !m || moi.lat == null; }).map((x) => ({
       ...x,
       restaurant_nom: x.restaurant_id ? nomsResto.get(x.restaurant_id) || null : null,
       part_livreur: partage(x, p).part_livreur, // ce que gagnera le chauffeur
@@ -198,7 +199,7 @@ export function enregistrer(r) {
       await c.db.query(`UPDATE utilisateurs SET lat = $2, lng = $3, position_maj = ${MAINTENANT} WHERE id = $1`, [c.user.id, Number(corps.lat), Number(corps.lng)]);
       Object.assign(moi, { lat: Number(corps.lat), lng: Number(corps.lng), position_maj: null });
     }
-    const refus = demande && refusTropLoin(moi, { lat: demande.depart_lat, lng: demande.depart_lng }, await parametres(c.db));
+    const refus = demande && !moi.testeur && refusTropLoin(moi, { lat: demande.depart_lat, lng: demande.depart_lng }, await parametres(c.db));
     if (refus) throw new HttpErreur(409, refus);
     const b = await argent.bloque(c, c.user.id);
     if (b) {

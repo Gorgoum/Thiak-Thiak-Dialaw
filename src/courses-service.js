@@ -29,12 +29,12 @@ const fcfa = (n) => Number(n).toLocaleString('fr-FR') + ' FCFA';
 /** Prévient les livreurs disponibles dans le rayon (ou sans position connue) d'une nouvelle course. */
 async function notifierNouvelleCourse(io, course) {
   const p = await parametres();
-  const r = await query(`SELECT id, lat, lng, vehicule FROM utilisateurs WHERE role = 'livreur' AND actif AND disponible`);
+  const r = await query(`SELECT id, lat, lng, vehicule, testeur FROM utilisateurs WHERE role = 'livreur' AND actif AND disponible`);
   const depart = { lat: course.depart_lat, lng: course.depart_lng };
   const trajet = course.service === 'trajet';
   const cibles = r.rows
     .filter((l) => !trajet || peutFaire(l.vehicule, course.vehicule)) // chaque gamme à ses chauffeurs
-    .filter((l) => l.lat == null || distanceKm(depart, l) * (p.facteur_route || 1.3) <= (p.rayon_km || 10))
+    .filter((l) => l.testeur || l.lat == null || distanceKm(depart, l) * (p.facteur_route || 1.3) <= (p.rayon_km || 10))
     .map((l) => l.id);
 
   io.to(['livreurs', 'admins']).emit('courses:changement');

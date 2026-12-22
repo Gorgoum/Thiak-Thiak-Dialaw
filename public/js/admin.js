@@ -24,7 +24,7 @@ async function chargerLivreurs() {
   document.getElementById('livreurs').innerHTML = `
     <tr><th>Nom</th><th>Actions</th><th>Téléphone</th><th>État</th><th>Livrées</th><th>Note</th></tr>
     ${livreurs.map((x) => `<tr>
-      <td><b>${esc(x.nom)}</b><br><span class="meta">${ico(gamme(x.vehicule).icone, 'ic-sm')} ${gamme(x.vehicule).vehicule}${x.plaque ? ' · ' + esc(x.plaque) : ''}</span></td>
+      <td><b>${esc(x.nom)}</b>${x.testeur ? ' <span class="badge b-en_attente">Test</span>' : ''}<br><span class="meta">${ico(gamme(x.vehicule).icone, 'ic-sm')} ${gamme(x.vehicule).vehicule}${x.plaque ? ' · ' + esc(x.plaque) : ''}</span></td>
       <td class="actions-ligne">${x.actif
         ? `<button data-livreur="${x.id}" data-actif="0">${ico('power', 'ic-sm')} Désactiver</button>`
         : `<button class="jaune" data-livreur="${x.id}" data-actif="1">${ico('check', 'ic-sm')} Valider</button>`}
@@ -315,7 +315,8 @@ function fenetreCompte(role, u = null) {
     <div class="grille-2">
       ${champ('Plaque d\'immatriculation', 'plaque', v.plaque, 'maxlength="20" autocomplete="off" placeholder="DK-1234-AB"')}
       ${champ('Modèle et couleur', 'modele', v.modele, 'maxlength="40" autocomplete="off" placeholder="Ex : TVS bleue"')}
-    </div>`;
+    </div>
+    <label class="case"><input type="checkbox" name="testeur" ${v.testeur ? 'checked' : ''}> Compte de test : voit toutes les courses, à n'importe quelle distance (jamais montré aux clients)</label>`;
   ouvrirFenetre(u ? `Modifier le ${qui}` : `Ajouter un ${qui}`, champsCompte(u || {}) + champsVehicule, async (d) => {
     if (u) await api('PUT', `${route}/${u.id}`, d);
     else await api('POST', route, d);

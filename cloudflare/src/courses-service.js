@@ -37,12 +37,12 @@ const fcfa = (n) => Number(n).toLocaleString('fr-FR') + ' FCFA';
 
 export async function notifierNouvelleCourse(c, course) {
   const p = await parametres(c.db);
-  const r = await c.db.query(`SELECT id, lat, lng, vehicule FROM utilisateurs WHERE role = 'livreur' AND actif = 1 AND disponible = 1`);
+  const r = await c.db.query(`SELECT id, lat, lng, vehicule, testeur FROM utilisateurs WHERE role = 'livreur' AND actif = 1 AND disponible = 1`);
   const depart = { lat: course.depart_lat, lng: course.depart_lng };
   const trajet = course.service === 'trajet';
   const cibles = r.rows
     .filter((l) => !trajet || peutFaire(l.vehicule, course.vehicule)) // chaque gamme à ses chauffeurs
-    .filter((l) => l.lat == null || distanceKm(depart, l) * (p.facteur_route || 1.3) <= (p.rayon_km || 10)).map((l) => l.id);
+    .filter((l) => l.testeur || l.lat == null || distanceKm(depart, l) * (p.facteur_route || 1.3) <= (p.rayon_km || 10)).map((l) => l.id);
   c.io.to(['livreurs', 'admins']).emit('courses:changement');
   await envoyer(c, cibles, {
     titre: `${trajet ? `Nouveau trajet en ${course.vehicule}` : 'Nouvelle livraison'} · ${fcfa(course.prix)}`,

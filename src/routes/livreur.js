@@ -11,7 +11,7 @@ const paiements = require('../paiements');
 
 // Tout livreur doit être connecté ET validé par l'admin
 router.use(exiger('livreur'), a(async (req, res, next) => {
-  const u = (await query('SELECT id, actif, lat, lng, vehicule, position_maj FROM utilisateurs WHERE id = $1', [req.user.id])).rows[0];
+  const u = (await query('SELECT id, actif, lat, lng, vehicule, position_maj, testeur FROM utilisateurs WHERE id = $1', [req.user.id])).rows[0];
   if (!u) return res.status(401).json({ erreur: 'Compte introuvable' });
   if (!u.actif) return res.status(403).json({ erreur: 'Votre compte livreur attend la validation de l\'administrateur' });
   req.livreur = u;
@@ -54,7 +54,7 @@ router.get('/courses-disponibles', a(async (req, res) => {
   // nom des restaurants partenaires (commandes de plats)
   const nomsResto = new Map((await query('SELECT id, nom FROM restaurants')).rows.map((x) => [x.id, x.nom]));
   // seulement les courses dans mon rayon (si ma position est connue) : pas de client qui attend des heures
-  const liste = r.rows.filter((c) => !c.restaurant_id || c.resto_valide_le).filter((c) => { const m = refusTropLoin(moi, { lat: c.depart_lat, lng: c.depart_lng }, p); return !m || moi.lat == null; }).map((c) => ({
+  const liste = r.rows.filter((c) => !c.restaurant_id || c.resto_valide_le).filter((c) => { if (moi.testeur) return true; const m = refusTropLoin(moi, { lat: c.depart_lat, lng: c.depart_lng }, p); return !m || moi.lat == null; }).map((c) => ({
     ...c,
     restaurant_nom: c.restaurant_id ? nomsResto.get(c.restaurant_id) || null : null,
     part_livreur: partage(c, p).part_livreur, // ce que gagnera le chauffeur
@@ -98,7 +98,7 @@ router.post('/courses/:id/accepter', a(async (req, res) => {
     await query('UPDATE utilisateurs SET lat = $2, lng = $3, position_maj = now() WHERE id = $1', [req.user.id, lat, lng]);
     Object.assign(req.livreur, { lat: Number(lat), lng: Number(lng), position_maj: new Date() });
   }
-  const refus = demande && refusTropLoin(req.livreur, { lat: demande.depart_lat, lng: demande.depart_lng }, await parametres());
+  const refus = demande && !req.livreur.testeur && refusTropLoin(req.livreur, { lat: demande.depart_lat, lng: demande.depart_lng }, await parametres());
   if (refus) return res.status(409).json({ erreur: refus });
   const b = await argent.bloque(req.user.id);
   if (b) {
@@ -141,6 +141,7 @@ router.post('/courses/:id/accepter', a(async (req, res) => {
  * Renvoie null si c'est bon (ou si la course n'est pas à lui : la mise à jour répondra), sinon le message.
  */
 async function controleSurPlace(req, versArrivee) {
+  if (req.livreur && req.livreur.testeur) return null; // compte de test : pas besoin d'être sur place
   const c = (await query(
     'SELECT depart_lat, depart_lng, depart_repere, arrivee_lat, arrivee_lng, arrivee_repere FROM courses WHERE id = $1 AND livreur_id = $2',
     [req.params.id, req.user.id]

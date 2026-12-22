@@ -232,3 +232,6 @@ ALTER TABLE courses ADD COLUMN IF NOT EXISTS remb_nangu_id TEXT;
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS remb_demande_le TIMESTAMPTZ;
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS versement_tel TEXT;
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS versement_fournisseur TEXT NOT NULL DEFAULT 'wave';
+
+-- Compte de test : voit et accepte toutes les courses de sa gamme, à n'importe quelle distance.
+ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS testeur BOOLEAN NOT NULL DEFAULT FALSE;

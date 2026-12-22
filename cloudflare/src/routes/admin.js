@@ -49,7 +49,7 @@ export function enregistrer(r) {
   r.get('/api/admin/livreurs', async (req, c) => {
     await exigerAdmin(req, c);
     const res = await c.db.query(
-      `SELECT u.id, u.nom, u.telephone, u.actif, u.disponible, u.position_maj, u.cree_le, u.vehicule, u.plaque, u.modele,
+      `SELECT u.id, u.nom, u.telephone, u.actif, u.disponible, u.position_maj, u.cree_le, u.vehicule, u.plaque, u.modele, u.testeur,
               coalesce(s.nb_livrees, 0) AS nb_livrees, s.note_moyenne
        FROM utilisateurs u
        LEFT JOIN (
@@ -171,9 +171,10 @@ async function lireCompte(c, b, { id = 0, pinObligatoire = true } = {}) {
 
 /** Véhicule d'un chauffeur : moto (par défaut) ou voiture, plaque et modèle. */
 async function majVehicule(c, id, b) {
-  await c.db.query('UPDATE utilisateurs SET vehicule = $2, plaque = $3, modele = $4 WHERE id = $1', [
+  await c.db.query('UPDATE utilisateurs SET vehicule = $2, plaque = $3, modele = $4, testeur = $5 WHERE id = $1', [
     Number(id), ['voiture', 'confort'].includes(b.vehicule) ? b.vehicule : 'moto',
     String(b.plaque || '').trim().toUpperCase().slice(0, 20) || null, String(b.modele || '').trim().slice(0, 40) || null,
+    b.testeur === true || b.testeur === 'on' ? 1 : 0,
   ]);
 }
 

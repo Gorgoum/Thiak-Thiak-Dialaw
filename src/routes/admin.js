@@ -45,7 +45,7 @@ router.get('/stats', a(async (req, res) => {
 
 router.get('/livreurs', a(async (req, res) => {
   const r = await query(
-    `SELECT u.id, u.nom, u.telephone, u.actif, u.disponible, u.position_maj, u.cree_le, u.vehicule, u.plaque, u.modele,
+    `SELECT u.id, u.nom, u.telephone, u.actif, u.disponible, u.position_maj, u.cree_le, u.vehicule, u.plaque, u.modele, u.testeur,
             coalesce(s.nb_livrees, 0)::int AS nb_livrees, s.note_moyenne
      FROM utilisateurs u
      LEFT JOIN (
@@ -220,9 +220,10 @@ async function lireCompte(b, { id = null, pinObligatoire = true } = {}) {
 
 /** Véhicule d'un chauffeur : moto (par défaut) ou voiture, plaque et modèle. */
 async function majVehicule(id, b) {
-  await query('UPDATE utilisateurs SET vehicule = $2, plaque = $3, modele = $4 WHERE id = $1', [
+  await query('UPDATE utilisateurs SET vehicule = $2, plaque = $3, modele = $4, testeur = $5 WHERE id = $1', [
     id, ['voiture', 'confort'].includes(b.vehicule) ? b.vehicule : 'moto',
     String(b.plaque || '').trim().toUpperCase().slice(0, 20) || null, String(b.modele || '').trim().slice(0, 40) || null,
+    b.testeur === true || b.testeur === 'on',
   ]);
 }
 
