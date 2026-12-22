@@ -7,7 +7,7 @@ import { SELECT_COURSE, lireCourse, notifierNouvelleCourse, diffuserMaj } from '
 import * as nangu from '../nangu.js';
 import * as paiements from '../paiements.js';
 import { envoyer } from '../push.js';
-import { confirmerArriveeClient } from '../versements.js';
+import { confirmerArriveeClient, devisAnnulation, annulerPayeeParClient } from '../versements.js';
 
 const MAX_PAR_HEURE = 10;          // demandes par adresse IP
 const MSG_DEJA_EN_COURS = "Vous avez déjà une commande en cours. Attendez qu'elle soit terminée, ou annulez-la, avant d'en passer une autre.";
@@ -149,11 +149,21 @@ export function enregistrer(r) {
 
   r.post('/api/courses/suivi/:code/confirmer', async (req, c) => json(await confirmerArriveeClient(c, c.params.code)));
 
+  // Ce que coûterait l'annulation d'une course payée (affiché au client avant qu'il confirme)
+  r.get('/api/courses/suivi/:code/annulation', async (req, c) => { const { x, ...d } = await devisAnnulation(c, c.params.code); return json(d); });
+
   r.post('/api/courses/suivi/:code/annuler', async (req, c) => {
     const avant = (await c.db.query('SELECT id, statut, paiement, paiement_statut, livreur_id FROM courses WHERE suivi_token = $1', [c.params.code])).rows[0];
     if (!avant) throw new HttpErreur(404, 'Course introuvable');
     if (avant.paiement_statut === 'paye' && !['livree', 'annulee'].includes(avant.statut)) {
-      throw new HttpErreur(409, 'Cette commande est déjà payée : pour l\'annuler et être remboursé, appelez Yobalema Yène.');
+      // course payée : le client est remboursé moins les frais de paiement et le dédommagement du chauffeur
+      const d = await annulerPayeeParClient(c, c.params.code);
+      const course = await diffuserMaj(c, avant.id, { notifierClient: false });
+      if (avant.livreur_id) {
+        c.io.to('user:' + avant.livreur_id).emit('course:maj', course);
+        c.attendre(envoyer(c, [avant.livreur_id], { titre: 'Course annulée', corps: d.indemnite ? `Le client a annulé. Vous recevez ${d.indemnite} FCFA pour votre déplacement.` : 'Le client a annulé. Vous êtes libre pour une autre course.', url: '/livreur.html' }).catch(() => {}));
+      }
+      return json({ ...course, annulation: d });
     }
     const res = await c.db.query(
       `UPDATE courses SET statut = 'annulee', annulee_le = ${MAINTENANT},

@@ -179,11 +179,26 @@ router.post('/suivi/:code/confirmer', a(async (req, res) => {
   catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }
 }));
 
+// Ce que coûterait l'annulation d'une course payée (affiché au client avant qu'il confirme)
+router.get('/suivi/:code/annulation', a(async (req, res) => {
+  try { const { x, ...d } = await require('../versements').devisAnnulation(req.params.code); res.json(d); }
+  catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }
+}));
+
 router.post('/suivi/:code/annuler', a(async (req, res) => {
   const avant = (await query('SELECT id, statut, paiement, paiement_statut, livreur_id FROM courses WHERE suivi_token = $1', [String(req.params.code)])).rows[0];
   if (!avant) return res.status(404).json({ erreur: 'Course introuvable' });
   if (avant.paiement_statut === 'paye' && !['livree', 'annulee'].includes(avant.statut)) {
-    return res.status(409).json({ erreur: 'Cette commande est déjà payée : pour l\'annuler et être remboursé, appelez Yobalema Yène.' });
+    // course payée : le client est remboursé moins les frais de paiement et le dédommagement du chauffeur
+    let d;
+    try { d = await require('../versements').annulerPayeeParClient(req.app.get('io'), req.params.code); }
+    catch (e) { return res.status(e.status || 500).json({ erreur: e.message }); }
+    const course = await diffuserMaj(req.app.get('io'), avant.id, { notifierClient: false });
+    if (avant.livreur_id) {
+      req.app.get('io').to('user:' + avant.livreur_id).emit('course:maj', course);
+      require('../push').envoyer([avant.livreur_id], { titre: 'Course annulée', corps: d.indemnite ? `Le client a annulé. Vous recevez ${d.indemnite} FCFA pour votre déplacement.` : 'Le client a annulé. Vous êtes libre pour une autre course.', url: '/livreur.html' }).catch(() => {});
+    }
+    return res.json({ ...course, annulation: d });
   }
   const r = await query(
     `UPDATE courses SET statut = 'annulee', annulee_le = now(),

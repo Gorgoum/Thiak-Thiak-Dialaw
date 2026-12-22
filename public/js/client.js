@@ -986,7 +986,9 @@ function carteCourse(c) {
     actions.push(`<button data-j-ai-paye="${code}">${ico('circle-check', 'ic-sm')} J'ai déjà payé</button>`);
   }
   // annulation possible tant que rien n'est payé (une course payée se règle avec Yobalema, qui rembourse)
-  if (!pourMoi && !paye && (['en_attente', 'attente_paiement'].includes(c.statut) || (c.statut === 'acceptee' && enLigne))) {
+  // course payée : annulable tant que le chauffeur n'a pas pris le client (remboursé moins les frais)
+  if (!pourMoi && ((!paye && (['en_attente', 'attente_paiement'].includes(c.statut) || (c.statut === 'acceptee' && enLigne)))
+    || (paye && enLigne && c.statut === 'acceptee' && !c.restaurant_id && !c.remb_nangu_id))) {
     actions.push(`<button class="danger" data-annuler="${code}">${ico('circle-x', 'ic-sm')} Annuler</button>`);
   }
   if (!pourMoi && enRoute(c)) actions.push(`<button data-voir-carte="${c.id}">${ico('map-pin', 'ic-sm')} Voir sur la carte</button>`);
@@ -1366,9 +1368,21 @@ async function clicCourse(e) {
   if (!b) return;
   try {
     if (b.dataset.annuler) {
-      if (!confirm('Annuler cette demande de livraison ?')) return;
-      await api('POST', `/api/courses/suivi/${encodeURIComponent(b.dataset.annuler)}/annuler`);
-      toast('Livraison annulée');
+      const course = derniereListe.find((x) => x.suivi_token === b.dataset.annuler);
+      const trajet = course && course.service === 'trajet';
+      if (course && course.paiement_statut === 'paye') {
+        // course payée : on montre ce qui est retenu avant de confirmer
+        const d = await api('GET', `/api/courses/suivi/${encodeURIComponent(b.dataset.annuler)}/annulation`);
+        const moyen = course.paiement === 'orange_money' ? 'Orange Money' : 'Wave';
+        const retenues = [d.frais_paiement ? `${fcfa(d.frais_paiement)} de frais ${moyen}` : '', d.indemnite ? `${fcfa(d.indemnite)} pour le déplacement du chauffeur` : ''].filter(Boolean).join(' et ');
+        if (!confirm(`Annuler cette ${trajet ? 'course' : 'livraison'} ?\n\nVous avez payé ${fcfa(d.paye)}.${retenues ? `\nSont retenus : ${retenues}.` : ''}\nVous serez remboursé de ${fcfa(d.rembourse)}.`)) return;
+        await api('POST', `/api/courses/suivi/${encodeURIComponent(b.dataset.annuler)}/annuler`);
+        toast(`Annulée. Remboursement de ${fcfa(d.rembourse)} en cours.`);
+      } else {
+        if (!confirm(`Annuler cette ${trajet ? 'course' : 'demande de livraison'} ?`)) return;
+        await api('POST', `/api/courses/suivi/${encodeURIComponent(b.dataset.annuler)}/annuler`);
+        toast(trajet ? 'Course annulée' : 'Livraison annulée');
+      }
     } else if (b.dataset.noter) {
       await api('POST', `/api/courses/suivi/${encodeURIComponent(b.dataset.noter)}/noter`, { note: Number(b.dataset.note) });
       toast('Merci pour votre note');

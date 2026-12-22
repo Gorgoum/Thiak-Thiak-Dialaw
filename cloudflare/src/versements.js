@@ -11,6 +11,7 @@ import { HttpErreur } from './outils.js';
 import * as nangu from './nangu.js';
 import { diffuserMaj } from './courses-service.js';
 import { solde, inscrireCoursesLivrees } from './argent.js';
+import { parametres } from './tarifs.js';
 
 const fcfa = (n) => Number(n || 0).toLocaleString('fr-FR') + ' FCFA';
 const FOURNISSEURS = ['wave', 'orange_money'];
@@ -155,6 +156,68 @@ export async function confirmerDOffice(c) {
   );
   for (const x of r.rows) await verserApresConfirmation(c, x.id);
   return r.rows.length;
+}
+
+
+/** Ce que coûte au client l'annulation d'une course payée : frais de paiement + dédommagement du chauffeur. */
+function calculerAnnulation(x, p) {
+  const paye = Number(x.montant_du) || (Number(x.prix) || 0) + (x.restaurant_id ? Number(x.montant_achat) || 0 : 0);
+  const pct = Number(x.paiement === 'orange_money' ? p.frais_om_pct : p.frais_wave_pct) || 0;
+  const fraisPaiement = Math.min(paye, Math.ceil((paye * pct) / 100));
+  const voulu = x.livreur_id ? Math.max(0, Math.round(Number(p.indemnite_annulation ?? 200) || 0)) : 0;
+  const indemnite = Math.min(voulu, paye - fraisPaiement);
+  return { paye, frais_paiement: fraisPaiement, indemnite, rembourse: paye - fraisPaiement - indemnite };
+}
+const COLS_ANNUL = 'id, statut, paiement, paiement_statut, prix, montant_du, montant_achat, restaurant_id, livreur_id, nangu_id, rembourse_le, remb_nangu_id';
+
+export async function devisAnnulation(c, code) {
+  const x = (await c.db.query(`SELECT ${COLS_ANNUL} FROM courses WHERE suivi_token = $1`, [String(code)])).rows[0];
+  if (!x) throw new HttpErreur(404, 'Course introuvable');
+  if (x.paiement === 'especes' || x.paiement_statut !== 'paye') throw new HttpErreur(400, 'Cette course n\'est pas payée en ligne');
+  if (x.rembourse_le || x.remb_nangu_id) throw new HttpErreur(409, 'Le remboursement est déjà en cours');
+  if (x.restaurant_id) throw new HttpErreur(409, 'Vos plats sont déjà en préparation : pour annuler, appelez Yobalema Yène.');
+  if (x.statut !== 'acceptee') throw new HttpErreur(409, x.statut === 'recuperee' ? 'La course a déjà commencé : elle ne peut plus être annulée.' : 'Cette course ne peut plus être annulée.');
+  return { x, ...calculerAnnulation(x, await parametres(c.db)) };
+}
+
+async function verserIndemnite(c, courseId, livreurId, montant) {
+  const l = (await c.db.query('SELECT nom, telephone FROM utilisateurs WHERE id = $1', [livreurId])).rows[0];
+  const co = (await c.db.query('SELECT paiement FROM courses WHERE id = $1', [courseId])).rows[0];
+  const fournisseur = FOURNISSEURS.includes(co.paiement) ? co.paiement : 'wave';
+  const ref = `YOB-ANNUL-${courseId}`;
+  try {
+    const p = await nangu.creerVersement(c.env, {
+      amount: montant, reference: ref, provider: fournisseur, recipient: { phone: l.telephone, name: l.nom },
+      description: `Yobalema : dédommagement, course n° ${courseId} annulée par le client`,
+      metadata: { course_id: String(courseId), livreur_id: String(livreurId), motif: 'annulation' },
+    });
+    await c.db.query(
+      `INSERT INTO versements (nangu_id, type, livreur_id, course_id, telephone, fournisseur, montant, frais, statut, reference)
+       VALUES ($1, 'livreur', $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [p.id, livreurId, courseId, l.telephone, fournisseur, p.amount || montant, p.fee ?? null, p.status || 'pending', ref]
+    );
+  } catch (e) {
+    await c.db.query(
+      `INSERT INTO versements (type, livreur_id, course_id, telephone, fournisseur, montant, statut, erreur, reference)
+       VALUES ('livreur', $1, $2, $3, $4, $5, 'erreur', $6, $7)`,
+      [livreurId, courseId, l.telephone, fournisseur, montant, raison(e), ref]
+    );
+  }
+}
+
+export async function annulerPayeeParClient(c, code) {
+  const d = await devisAnnulation(c, code);
+  const { x } = d;
+  if (d.rembourse > 0) await demanderRemboursement(c, x.id, { montant: d.rembourse, motif: 'Course annulée par le client' });
+  else await c.db.query(`UPDATE courses SET statut = 'annulee', annulee_le = ${MAINTENANT} WHERE id = $1`, [x.id]);
+  await c.db.query('UPDATE courses SET frais_annulation = $2 WHERE id = $1', [x.id, d.paye - d.rembourse]);
+  if (d.indemnite > 0 && x.livreur_id) {
+    await c.db.query(`INSERT INTO mouvements (livreur_id, type, montant, libelle, reference) VALUES ($1, 'ajustement', $2, $3, $4)`,
+      [x.livreur_id, d.indemnite, `Dédommagement : course n° ${x.id} annulée par le client`, `annulation-${x.id}`]);
+    await verserIndemnite(c, x.id, x.livreur_id, d.indemnite);
+  }
+  const { x: _x, ...reste } = d;
+  return { ...reste, course_id: x.id, livreur_id: x.livreur_id };
 }
 
 export async function appliquerVersement(c, p) {

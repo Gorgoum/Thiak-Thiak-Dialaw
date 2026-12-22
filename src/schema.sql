@@ -243,3 +243,7 @@ UPDATE courses SET client_confirme_le = coalesce(livree_le, cree_le) WHERE statu
 -- Paiement fait mais pas encore reconnu par Nangu : le client ne doit pas payer deux fois.
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS client_dit_paye_le TIMESTAMPTZ;
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS paiement_verif_le TIMESTAMPTZ;
+
+-- Annulation par le client d'une course payée : frais de paiement + dédommagement du chauffeur retenus.
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS frais_annulation INTEGER;
+INSERT INTO parametres (cle, valeur) VALUES ('indemnite_annulation', '200') ON CONFLICT (cle) DO NOTHING;
