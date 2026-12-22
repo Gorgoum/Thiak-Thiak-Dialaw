@@ -110,6 +110,12 @@ async function appliquer(io, p) {
   if (!p || !p.id) return;
   if (p.status === 'succeeded') return confirmer(io, p.id, p.amount_due);
   if (p.status === 'expired' || p.status === 'canceled') return terminer(io, p.id, p.status);
+  if (p.status === 'requires_review') {
+    // paiement reçu par Nangu, à vérifier par le commerçant : le client ne doit surtout pas repayer
+    const r = await query("UPDATE courses SET paiement_verif_le = now() WHERE nangu_id = $1 AND paiement_verif_le IS NULL AND paiement_statut = 'en_attente' RETURNING id", [p.id]);
+    if (r.rows[0]) await diffuserMaj(io, r.rows[0].id, { notifierClient: false });
+    return !!r.rows[0];
+  }
   return false;
 }
 
@@ -135,7 +141,7 @@ async function traiterEvenement(io, evt) {
   if (deja.rows.length) return false;
   await query('INSERT INTO evenements_nangu (id, type) VALUES ($1, $2)', [evt.id, String(evt.type)]);
   const p = evt.data && evt.data.payment;
-  if (['payment.succeeded', 'payment.expired', 'payment.canceled'].includes(evt.type)) await appliquer(io, p);
+  if (['payment.succeeded', 'payment.expired', 'payment.canceled', 'payment.requires_review'].includes(evt.type)) await appliquer(io, p);
   // versements (payout.*) et remboursement fait (payment.refunded)
   const versements = require('./versements');
   if (String(evt.type).startsWith('payout.')) await versements.appliquerVersement(evt.data && evt.data.payout);

@@ -981,7 +981,10 @@ function carteCourse(c) {
   // course payée en ligne qui arrive (ou arrivée) : le client confirme, le chauffeur reçoit alors son versement
   const aConfirmer = !pourMoi && enLigne && paye && ['recuperee', 'livree'].includes(c.statut) && !c.client_confirme_le;
   if (aConfirmer) actions.push(`<button class="btn-primaire pleine-largeur" data-confirmer="${code}">${ico('circle-check', 'ic-sm')} ${c.service === 'trajet' ? 'Je suis bien arrivé' : 'J\'ai bien reçu ma livraison'}</button>`);
-  if (!pourMoi && aPayer) actions.push(`<button class="btn-primaire" data-payer="${code}">${ico('wallet', 'ic-sm')} Payer ${fcfa(c.montant_du || c.prix)}</button>`);
+  if (!pourMoi && aPayer && !paiementSignale(c)) {
+    actions.push(`<button class="btn-primaire" data-payer="${code}">${ico('wallet', 'ic-sm')} Payer ${fcfa(c.montant_du || c.prix)}</button>`);
+    actions.push(`<button data-j-ai-paye="${code}">${ico('circle-check', 'ic-sm')} J'ai déjà payé</button>`);
+  }
   // annulation possible tant que rien n'est payé (une course payée se règle avec Yobalema, qui rembourse)
   if (!pourMoi && !paye && (['en_attente', 'attente_paiement'].includes(c.statut) || (c.statut === 'acceptee' && enLigne))) {
     actions.push(`<button class="danger" data-annuler="${code}">${ico('circle-x', 'ic-sm')} Annuler</button>`);
@@ -997,7 +1000,8 @@ function carteCourse(c) {
   }
   const moyen = c.paiement === 'orange_money' ? 'Orange Money' : c.paiement === 'wave' ? 'Wave' : 'Espèces';
   let attente = '';
-  if (c.statut === 'attente_paiement') attente = `<div class="ligne-info">${ico('wallet', 'ic-sm')} Paiement ${moyen} en attente : les livreurs seront prévenus dès réception.</div>`;
+  if (aPayer && paiementSignale(c)) attente = `<div class="ligne-info">${ico('loader-circle', 'ic-sm tourne')} ${c.paiement_verif_le ? 'Paiement reçu, en cours de vérification.' : 'Nous vérifions votre paiement.'} <b>Ne payez pas une deuxième fois.</b></div>`;
+  else if (c.statut === 'attente_paiement') attente = `<div class="ligne-info">${ico('wallet', 'ic-sm')} Paiement ${moyen} en attente : les livreurs seront prévenus dès réception.</div>`;
   else if (c.statut === 'en_attente') {
     attente = `<div class="ligne-info">${ico('loader-circle', 'ic-sm tourne')} Recherche d'un livreur disponible…</div>`;
     if (enLigne && !paye) attente += `<div class="ligne-info">${ico('wallet', 'ic-sm')} Vous paierez avec ${moyen} dès qu'un livreur aura accepté. Rien à payer pour l'instant.</div>`;
@@ -1220,7 +1224,10 @@ function afficherCourseActive() {
   let titre;
   let detail = '';
   const aPayer = attentePaiement(c);
-  if (aPayer) {
+  if (aPayer && paiementSignale(c)) {
+    titre = 'Vérification de votre paiement…';
+    detail = `${qui} part dès que le paiement est confirmé. Ne payez pas une deuxième fois.`;
+  } else if (aPayer) {
     titre = `${qui} a accepté : payez pour qu'il parte`;
     detail = `${c.paiement === 'orange_money' ? 'Orange Money' : 'Wave'} · ${fcfa(c.montant_du || c.prix)} · 10 minutes pour payer`;
   } else if (c.statut === 'acceptee' && c.arrive_le) {
@@ -1248,7 +1255,7 @@ function afficherCourseActive() {
     </div>
     <div class="suivi-direct-actions">
       ${tel ? `<a class="btn-rond" href="tel:${tel}" aria-label="Appeler">${ico('phone')}</a>` : ''}
-      ${aPayer ? `<button type="button" class="btn btn-primaire" data-payer-direct>${ico('wallet', 'ic-sm')} Payer</button>`
+      ${aPayer && !paiementSignale(c) ? `<button type="button" class="btn btn-primaire" data-payer-direct>${ico('wallet', 'ic-sm')} Payer</button>`
         : `<button type="button" class="btn-rond" data-voir aria-label="Voir sur la carte">${ico('locate-fixed')}</button>
       <button type="button" class="btn btn-ghost" data-details>Détails</button>`}
     </div>`;
@@ -1375,6 +1382,9 @@ async function clicCourse(e) {
       fermerTiroir();
       if (c) { $('bloc-carte').scrollIntoView({ behavior: 'smooth', block: 'start' }); recadrerSurVehicule(c); }
       return;
+    } else if (b.dataset.jAiPaye) {
+      const r = await api('POST', `/api/courses/suivi/${encodeURIComponent(b.dataset.jAiPaye)}/j-ai-paye`);
+      toast(r.paiement_statut === 'paye' ? 'Paiement reçu ✓' : 'Merci. Nous vérifions votre paiement : ne payez pas une deuxième fois.');
     } else if (b.dataset.confirmer) {
       await api('POST', `/api/courses/suivi/${encodeURIComponent(b.dataset.confirmer)}/confirmer`);
       toast('Merci ! Votre chauffeur est payé. Bonne journée.');
@@ -1491,6 +1501,7 @@ function afficherEcranPaiement(code, infos, prix) {
       ${blocAlerte}
       ${corps}
       <div class="attente-paiement" id="etat-paiement">${ico('loader-circle', 'tourne')} En attente de votre paiement…</div>
+      <button type="button" class="pleine-largeur" id="j-ai-paye">${ico('circle-check', 'ic-sm')} J'ai payé</button>
       <p class="meta">La confirmation est automatique. Les livreurs sont prévenus dès le paiement reçu.</p>
     </div>`;
   $('conf-envoyer').hidden = true;
@@ -1499,6 +1510,16 @@ function afficherEcranPaiement(code, infos, prix) {
   $('confirmation').hidden = false;
   document.body.classList.add('sans-defilement');
 
+  $('j-ai-paye').onclick = async () => {
+    $('j-ai-paye').disabled = true;
+    try {
+      const r = await api('POST', `/api/courses/suivi/${encodeURIComponent(code)}/j-ai-paye`);
+      if (r.paiement_statut === 'paye') return verifierPaiement(code);
+      $('etat-paiement').innerHTML = `${ico('loader-circle', 'tourne')} Merci. Nous vérifions votre paiement : <b>ne payez pas une deuxième fois</b>. La confirmation arrive toute seule.`;
+      $('ecran-paiement').querySelectorAll('.btn-payer, .etapes-om, .qr').forEach((n) => { n.hidden = true; });
+      $('j-ai-paye').hidden = true;
+    } catch (e) { $('j-ai-paye').disabled = false; toast(e.message); }
+  };
   arreterSuiviPaiement();
   suiviPaiement = { code, minuterie: setInterval(() => verifierPaiement(code), 4000) };
   verifierPaiement(code);
@@ -2001,7 +2022,7 @@ socket.on('course:maj', (c) => {
   // paiement tout juste confirmé : ce n'est pas un désistement
   const vientDEtrePaye = c.paye_le && Date.now() - new Date(c.paye_le).getTime() < 60000 && c.paiement_statut === 'paye';
   // un livreur vient d'accepter une course à payer en ligne : on ouvre tout de suite l'écran de paiement
-  const aPayer = c.statut === 'acceptee' && c.paiement !== 'especes' && c.paiement_statut === 'en_attente';
+  const aPayer = c.statut === 'acceptee' && c.paiement !== 'especes' && c.paiement_statut === 'en_attente' && !paiementSignale(c);
   if (aPayer) {
     toast(`${c.livreur_nom || 'Un livreur'} a accepté ! Payez maintenant pour qu'il vienne chercher le colis.`);
     chargerListe().then(() => {

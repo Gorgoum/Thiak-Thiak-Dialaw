@@ -69,8 +69,10 @@ const STATUTS_TRAJET = {
 };
 /** Course acceptée par un chauffeur mais pas encore payée en ligne : il ne part qu'après le paiement. */
 const attentePaiement = (c) => !!c && c.statut === 'acceptee' && !!c.paiement && c.paiement !== 'especes' && c.paiement_statut !== 'paye';
+/** Le client dit avoir payé, ou Nangu a reçu un paiement à vérifier : on ne lui redemande pas de payer. */
+const paiementSignale = (c) => !!c && c.paiement_statut === 'en_attente' && !!(c.client_dit_paye_le || c.paiement_verif_le);
 const badge = (s, service = 'livraison', c = null) => (attentePaiement(c)
-  ? '<span class="badge b-attente_paiement">Paiement attendu</span>'
+  ? `<span class="badge b-attente_paiement">${paiementSignale(c) ? 'Paiement en vérification' : 'Paiement attendu'}</span>`
   : `<span class="badge b-${s}">${(service === 'trajet' ? STATUTS_TRAJET : STATUTS)[s] || s}</span>`);
 
 async function api(methode, url, corps) {

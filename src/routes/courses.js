@@ -161,6 +161,19 @@ async function idDepuisCode(code) {
 // (y compris quand un livreur a accepté une course à payer en ligne et attend le paiement).
 // Une course déjà payée ne s'annule plus ici : l'argent est sur le compte de la plateforme, c'est l'admin qui rembourse.
 // Le client confirme son arrivée (ou la réception) : course payée en ligne → le chauffeur reçoit son versement
+// Le client dit avoir payé : on relit Nangu tout de suite, et on ne lui redemande plus de payer
+router.post('/suivi/:code/j-ai-paye', a(async (req, res) => {
+  const io = req.app.get('io');
+  const x = (await query('SELECT id, paiement, paiement_statut, nangu_id FROM courses WHERE suivi_token = $1', [req.params.code])).rows[0];
+  if (!x) return res.status(404).json({ erreur: 'Course introuvable' });
+  if (x.paiement === 'especes' || x.paiement_statut !== 'en_attente') return res.json({ paiement_statut: x.paiement_statut });
+  await query('UPDATE courses SET client_dit_paye_le = coalesce(client_dit_paye_le, now()) WHERE id = $1', [x.id]);
+  if (x.nangu_id) await require('../paiements').synchroniser(io, x.nangu_id).catch(() => {});
+  await diffuserMaj(io, x.id, { notifierClient: false });
+  const y = (await query('SELECT paiement_statut FROM courses WHERE id = $1', [x.id])).rows[0];
+  res.json({ paiement_statut: y.paiement_statut });
+}));
+
 router.post('/suivi/:code/confirmer', a(async (req, res) => {
   try { res.json(await require('../versements').confirmerArriveeClient(req.app.get('io'), req.params.code)); }
   catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }

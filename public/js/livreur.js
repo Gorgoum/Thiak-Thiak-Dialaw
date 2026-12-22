@@ -282,7 +282,7 @@ function carteActive(c) {
   // course à payer en ligne, pas encore payée : le client paie maintenant (10 minutes au plus)
   const attendPaiement = c.paiement !== 'especes' && !payeEnLigne;
   const blocEncaisser = attendPaiement
-    ? `<div class="attente-client">${ico('loader-circle', 'tourne')} <div><b>Ne partez pas encore : le client doit payer ${fcfa(c.montant_du || c.prix)} par ${moyen}</b>
+    ? `<div class="attente-client">${ico('loader-circle', 'tourne')} <div><b>${paiementSignale(c) ? `Le client dit avoir payé ${fcfa(c.montant_du || c.prix)} par ${moyen} : vérification en cours, ne partez pas encore` : `Ne partez pas encore : le client doit payer ${fcfa(c.montant_du || c.prix)} par ${moyen}`}</b>
         <small>Vous serez prévenu dès qu'il a payé, et le guidage s'affichera. Sans paiement dans les 10 minutes, la course est annulée et vous êtes libéré.</small></div></div>`
     : payeEnLigne && !achats
       ? `<div class="devis paye-en-ligne" style="margin-top:10px">${ico('circle-check')} Course déjà payée par ${moyen} : <b>rien à encaisser</b></div>`

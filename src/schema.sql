@@ -239,3 +239,7 @@ ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS testeur BOOLEAN NOT NULL DEFAU
 -- Le client confirme son arrivée : le chauffeur payé en ligne reçoit alors son versement Nangu.
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS client_confirme_le TIMESTAMPTZ;
 UPDATE courses SET client_confirme_le = coalesce(livree_le, cree_le) WHERE statut = 'livree' AND client_confirme_le IS NULL AND coalesce(livree_le, cree_le) < '2026-12-23';
+
+-- Paiement fait mais pas encore reconnu par Nangu : le client ne doit pas payer deux fois.
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS client_dit_paye_le TIMESTAMPTZ;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS paiement_verif_le TIMESTAMPTZ;

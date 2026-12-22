@@ -135,6 +135,18 @@ export function enregistrer(r) {
   // Annulation par le client : possible tant qu'il n'a rien payé (y compris quand un livreur attend son paiement).
   // Une course déjà payée ne s'annule plus ici : c'est l'admin qui rembourse.
   // Le client confirme son arrivée (ou la réception) : course payée en ligne → le chauffeur reçoit son versement
+  // Le client dit avoir payé : on relit Nangu tout de suite, et on ne lui redemande plus de payer
+  r.post('/api/courses/suivi/:code/j-ai-paye', async (req, c) => {
+    const x = (await c.db.query('SELECT id, paiement, paiement_statut, nangu_id FROM courses WHERE suivi_token = $1', [c.params.code])).rows[0];
+    if (!x) throw new HttpErreur(404, 'Course introuvable');
+    if (x.paiement === 'especes' || x.paiement_statut !== 'en_attente') return json({ paiement_statut: x.paiement_statut });
+    await c.db.query(`UPDATE courses SET client_dit_paye_le = coalesce(client_dit_paye_le, ${MAINTENANT}) WHERE id = $1`, [x.id]);
+    if (x.nangu_id) await paiements.synchroniser(c, x.nangu_id).catch(() => {});
+    await diffuserMaj(c, x.id, { notifierClient: false });
+    const y = (await c.db.query('SELECT paiement_statut FROM courses WHERE id = $1', [x.id])).rows[0];
+    return json({ paiement_statut: y.paiement_statut });
+  });
+
   r.post('/api/courses/suivi/:code/confirmer', async (req, c) => json(await confirmerArriveeClient(c, c.params.code)));
 
   r.post('/api/courses/suivi/:code/annuler', async (req, c) => {

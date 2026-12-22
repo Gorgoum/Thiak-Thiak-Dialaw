@@ -94,6 +94,12 @@ export async function appliquer(c, p) {
   if (!p || !p.id) return false;
   if (p.status === 'succeeded') return confirmer(c, p.id, p.amount_due);
   if (p.status === 'expired' || p.status === 'canceled') return terminer(c, p.id, p.status);
+  if (p.status === 'requires_review') {
+    // paiement reçu par Nangu, à vérifier par le commerçant : le client ne doit surtout pas repayer
+    const r = await c.db.query(`UPDATE courses SET paiement_verif_le = ${MAINTENANT} WHERE nangu_id = $1 AND paiement_verif_le IS NULL AND paiement_statut = 'en_attente' RETURNING id`, [p.id]);
+    if (r.rows[0]) await diffuserMaj(c, r.rows[0].id, { notifierClient: false });
+    return !!r.rows[0];
+  }
   return false;
 }
 
@@ -159,7 +165,7 @@ export async function traiterEvenement(c, evt) {
   const deja = await c.db.query('SELECT id FROM evenements_nangu WHERE id = $1', [evt.id]);
   if (deja.rows.length) return false;
   await c.db.query('INSERT INTO evenements_nangu (id, type) VALUES ($1, $2)', [evt.id, String(evt.type)]);
-  if (['payment.succeeded', 'payment.expired', 'payment.canceled'].includes(evt.type)) await appliquer(c, evt.data && evt.data.payment);
+  if (['payment.succeeded', 'payment.expired', 'payment.canceled', 'payment.requires_review'].includes(evt.type)) await appliquer(c, evt.data && evt.data.payment);
   // versements (payout.*) et remboursement fait (payment.refunded)
   if (String(evt.type).startsWith('payout.')) await appliquerVersement(c, evt.data && evt.data.payout);
   if (evt.type === 'payment.refunded') await appliquerRemboursement(c, evt.data && evt.data.payment, evt.data && evt.data.refund);
