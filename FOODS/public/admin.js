@@ -329,7 +329,7 @@
       <article class="cmd ${enCours ? '' : 'passee'} etat-${classe}">
         <header><b>Commande n° ${c.id}</b><span>${heure(c.cree_le)}${c.client_prenom ? ` · pour ${esc(c.client_prenom)}` : ''}</span></header>
         <ul>${String(c.description || '').split(/,\s*/).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-        <div class="cmd-argent">Le livreur vous remet <b>${fcfa(recu)}</b>${c.commission_resto ? `<small>plats ${fcfa(c.montant_achat)} − commission Yobalema ${fcfa(c.commission_resto)}</small>` : ''}</div>
+        <div class="cmd-argent">${c.paye_en_ligne ? 'Payé en ligne : Yobalema vous verse' : 'Le livreur vous remet'} <b>${fcfa(recu)}</b>${c.paye_en_ligne ? '<small>par Wave / Orange Money, après la livraison</small>' : ''}${c.commission_resto ? `<small>plats ${fcfa(c.montant_achat)} − commission Yobalema ${fcfa(c.commission_resto)}</small>` : ''}</div>
         <div class="cmd-etape">${esc(texte)}</div>
         ${enCours && !c.resto_valide_le ? `<div class="cmd-boutons"><button class="btn btn-principal" data-valider="${c.id}">✓ Valider</button><button class="btn btn-refus" data-refuser="${c.id}">Refuser</button></div>` : ''}
         ${enCours && c.resto_valide_le && c.statut !== 'recuperee' ? (c.plats_prets_le ? `<div class="cmd-ok">✓ Plats prêts depuis ${heure(c.plats_prets_le)}</div>` : `<button class="btn btn-principal btn-large" data-prets="${c.id}">Plats prêts</button>`) : ''}

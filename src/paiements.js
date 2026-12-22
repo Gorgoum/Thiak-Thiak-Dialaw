@@ -136,6 +136,10 @@ async function traiterEvenement(io, evt) {
   await query('INSERT INTO evenements_nangu (id, type) VALUES ($1, $2)', [evt.id, String(evt.type)]);
   const p = evt.data && evt.data.payment;
   if (['payment.succeeded', 'payment.expired', 'payment.canceled'].includes(evt.type)) await appliquer(io, p);
+  // versements (payout.*) et remboursement fait (payment.refunded)
+  const versements = require('./versements');
+  if (String(evt.type).startsWith('payout.')) await versements.appliquerVersement(evt.data && evt.data.payout);
+  if (evt.type === 'payment.refunded') await versements.appliquerRemboursement(io, p, evt.data && evt.data.refund);
   return true;
 }
 

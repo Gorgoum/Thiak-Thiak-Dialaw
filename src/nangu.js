@@ -60,6 +60,11 @@ function creerPaiement(course, fournisseur) {
 
 const lirePaiement = (id) => appeler('GET', `/v1/payments/${encodeURIComponent(id)}`);
 const annulerPaiement = (id) => appeler('POST', `/v1/payments/${encodeURIComponent(id)}/cancel`);
+// Versements (téléphone de caisse) et remboursements. Clé d'idempotence = référence : un nouvel essai ne double rien.
+const creerVersement = (corps) => appeler('POST', '/v1/payouts', corps, { 'Idempotency-Key': `yob-${corps.reference}` });
+const lireVersement = (id) => appeler('GET', `/v1/payouts/${encodeURIComponent(id)}`);
+const rembourser = (paiementId, corps) => appeler('POST', `/v1/payments/${encodeURIComponent(paiementId)}/refund`, corps);
+const lireRemboursement = (id) => appeler('GET', `/v1/refunds/${encodeURIComponent(id)}`);
 
 /** Ce que la page du client a besoin pour payer (aucune donnée secrète). */
 function infosPaiement(p) {
@@ -97,5 +102,6 @@ function verifierSignature(corpsBrut, entete) {
 
 module.exports = {
   actif, modeTest, fournisseurs, creerPaiement, lirePaiement, annulerPaiement,
+  creerVersement, lireVersement, rembourser, lireRemboursement,
   infosPaiement, verifierSignature, ErreurNangu,
 };

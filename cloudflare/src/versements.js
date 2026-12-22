@@ -1,0 +1,180 @@
+// Versements et remboursements avec l'API Nangu Pay (version Cloudflare, même règles que src/versements.js).
+//
+//  - Versement à un livreur : sa part (solde positif) lui est envoyée par le téléphone de caisse de Nangu
+//    (#144# Orange Money ou #2171# Wave). Quand l'opérateur confirme, le règlement s'inscrit tout seul.
+//  - Versement à un restaurant : une commande de plats payée en ligne est livrée → Nangu verse au restaurant
+//    le prix des plats moins la commission de Yobalema. Le livreur n'avance plus l'argent des plats.
+//  - Remboursement : l'admin le demande, Nangu le crée (« à faire dans Wave Business »), puis prévient
+//    quand il est fait : la course passe toute seule en « remboursée » et le client est prévenu.
+import { MAINTENANT } from './db.js';
+import { HttpErreur } from './outils.js';
+import * as nangu from './nangu.js';
+import { diffuserMaj } from './courses-service.js';
+import { solde } from './argent.js';
+
+const fcfa = (n) => Number(n || 0).toLocaleString('fr-FR') + ' FCFA';
+const FOURNISSEURS = ['wave', 'orange_money'];
+
+function raison(e) {
+  if (e.code === 'insufficient_permissions') return 'La clé Nangu n\'a pas le droit de faire des versements (clé « avec versements » à créer dans la console Nangu).';
+  if (e.code === 'no_orange_account' || e.code === 'no_wave_account') return 'Le téléphone de caisse Nangu n\'a pas de compte pour cet opérateur.';
+  return e.message || 'Erreur Nangu';
+}
+
+// ------------------------------------------------------------------ versements
+
+export async function verserLivreur(c, livreurId, { fournisseur, adminId }) {
+  const l = (await c.db.query(`SELECT id, nom, telephone FROM utilisateurs WHERE id = $1 AND role = 'livreur'`, [livreurId])).rows[0];
+  if (!l) throw new HttpErreur(404, 'Livreur introuvable');
+  if (!FOURNISSEURS.includes(fournisseur)) throw new HttpErreur(400, 'Choisissez Wave ou Orange Money');
+  const enCours = (await c.db.query(`SELECT id FROM versements WHERE livreur_id = $1 AND statut IN ('pending', 'processing', 'requires_review')`, [livreurId])).rows[0];
+  if (enCours) throw new HttpErreur(409, 'Un versement à ce livreur est déjà en cours');
+  const s = await solde(c, livreurId);
+  if (s <= 0) throw new HttpErreur(400, 'La plateforme ne doit rien à ce livreur');
+  if (!nangu.actif(c.env)) throw new HttpErreur(400, 'Paiement en ligne non configuré (clé Nangu absente)');
+  const reference = `YOB-LIV-${livreurId}-${Date.now().toString(36)}`;
+  let p;
+  try {
+    p = await nangu.creerVersement(c.env, {
+      amount: s, reference, provider: fournisseur,
+      recipient: { phone: l.telephone, name: l.nom },
+      description: `Yobalema : part du livreur ${l.nom}`,
+      metadata: { livreur_id: String(livreurId) },
+    });
+  } catch (e) { throw new HttpErreur(e.statutHttp === 403 ? 403 : 502, raison(e)); }
+  return (await c.db.query(
+    `INSERT INTO versements (nangu_id, type, livreur_id, telephone, fournisseur, montant, frais, statut, reference, admin_id)
+     VALUES ($1, 'livreur', $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+    [p.id, livreurId, l.telephone, fournisseur, p.amount || s, p.fee ?? null, p.status || 'pending', reference, adminId || null]
+  )).rows[0];
+}
+
+export async function verserRestaurant(c, courseId) {
+  const x = (await c.db.query(
+    `SELECT co.id, co.statut, co.paiement, co.paiement_statut, co.nangu_id, co.montant_achat, co.commission_resto, co.restaurant_id,
+            r.nom AS resto_nom, r.telephone AS resto_tel, r.versement_tel, r.versement_fournisseur
+     FROM courses co JOIN restaurants r ON r.id = co.restaurant_id WHERE co.id = $1`, [Number(courseId)]
+  )).rows[0];
+  if (!x || x.statut !== 'livree' || x.paiement === 'especes' || x.paiement_statut !== 'paye') return null;
+  if ((await c.db.query(`SELECT id FROM versements WHERE course_id = $1 AND statut NOT IN ('failed', 'canceled', 'erreur')`, [x.id])).rows.length) return null;
+  const montant = Math.max(0, (Number(x.montant_achat) || 0) - (Number(x.commission_resto) || 0));
+  if (!montant) return null;
+  const telephone = x.versement_tel || x.resto_tel;
+  const fournisseur = FOURNISSEURS.includes(x.versement_fournisseur) ? x.versement_fournisseur : 'wave';
+  const essais = Number((await c.db.query('SELECT COUNT(*) AS n FROM versements WHERE course_id = $1', [x.id])).rows[0].n) || 0;
+  const ref = essais ? `YOB-RESTO-${x.id}-${essais + 1}` : `YOB-RESTO-${x.id}`;
+  try {
+    const p = await nangu.creerVersement(c.env, {
+      amount: montant, reference: ref, provider: fournisseur, payment: x.nangu_id,
+      recipient: { phone: telephone, name: x.resto_nom },
+      description: `Yobalema : commande n° ${x.id} (plats ${fcfa(x.montant_achat)} − commission ${fcfa(x.commission_resto)})`,
+      metadata: { course_id: String(x.id), restaurant_id: String(x.restaurant_id) },
+    });
+    return (await c.db.query(
+      `INSERT INTO versements (nangu_id, type, restaurant_id, course_id, telephone, fournisseur, montant, commission, frais, statut, reference)
+       VALUES ($1, 'restaurant', $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [p.id, x.restaurant_id, x.id, telephone, fournisseur, p.amount || montant, Number(x.commission_resto) || 0, p.fee ?? null, p.status || 'pending', ref]
+    )).rows[0];
+  } catch (e) {
+    return (await c.db.query(
+      `INSERT INTO versements (type, restaurant_id, course_id, telephone, fournisseur, montant, commission, statut, erreur, reference)
+       VALUES ('restaurant', $1, $2, $3, $4, $5, $6, 'erreur', $7, $8) RETURNING *`,
+      [x.restaurant_id, x.id, telephone, fournisseur, montant, Number(x.commission_resto) || 0, raison(e), ref]
+    )).rows[0];
+  }
+}
+
+export async function appliquerVersement(c, p) {
+  if (!p || !p.id) return false;
+  const v = (await c.db.query('SELECT * FROM versements WHERE nangu_id = $1', [p.id])).rows[0];
+  if (!v) return false;
+  await c.db.query(
+    `UPDATE versements SET statut = $2, montant = COALESCE($3, montant), frais = COALESCE($4, frais), erreur = $5, maj_le = ${MAINTENANT} WHERE id = $1`,
+    [v.id, p.status, p.amount ?? null, p.fee ?? null, p.failure_message || null]
+  );
+  if (p.status === 'succeeded' && v.type === 'livreur' && !v.regle) {
+    const r = await c.db.query('UPDATE versements SET regle = 1 WHERE id = $1 AND regle = 0 RETURNING id', [v.id]);
+    if (r.rows.length) {
+      await c.db.query(
+        `INSERT INTO mouvements (livreur_id, type, montant, libelle, reference, admin_id) VALUES ($1, 'reglement', $2, $3, $4, $5)`,
+        [v.livreur_id, -(Number(p.amount) || v.montant), `Versé au livreur par ${v.fournisseur === 'wave' ? 'Wave' : 'Orange Money'} (Nangu)`, p.id, v.admin_id]
+      );
+    }
+  }
+  return true;
+}
+
+export async function releverVersements(c) {
+  if (!nangu.actif(c.env)) return 0;
+  const r = await c.db.query(`SELECT nangu_id FROM versements WHERE nangu_id IS NOT NULL AND statut IN ('pending', 'processing', 'requires_review') LIMIT 50`);
+  for (const { nangu_id: id } of r.rows) {
+    try { await appliquerVersement(c, await nangu.lireVersement(c.env, id)); } catch (e) { console.error('Relève versement :', e.message); }
+  }
+  return r.rows.length;
+}
+
+export async function relancerVersementRestaurant(c, courseId) {
+  const dernier = (await c.db.query('SELECT statut FROM versements WHERE course_id = $1 ORDER BY id DESC LIMIT 1', [Number(courseId)])).rows[0];
+  if (dernier && !['erreur', 'failed', 'canceled'].includes(dernier.statut)) throw new HttpErreur(409, 'Un versement est déjà en cours ou fait pour cette commande');
+  const v = await verserRestaurant(c, courseId);
+  if (!v) throw new HttpErreur(400, 'Cette commande ne donne pas lieu à un versement (pas livrée, pas payée en ligne ou sans restaurant)');
+  return v;
+}
+
+export const listerVersements = async (c, { type } = {}) => (await c.db.query(
+  `SELECT v.*, u.nom AS livreur_nom, r.nom AS restaurant_nom FROM versements v
+   LEFT JOIN utilisateurs u ON u.id = v.livreur_id LEFT JOIN restaurants r ON r.id = v.restaurant_id
+   ${type ? 'WHERE v.type = $1' : ''} ORDER BY v.id DESC LIMIT 100`, type ? [type] : []
+)).rows;
+
+// ------------------------------------------------------------------ remboursements
+
+export async function demanderRemboursement(c, courseId, { montant, motif } = {}) {
+  const x = (await c.db.query('SELECT id, statut, paiement, paiement_statut, nangu_id, montant_du, prix, rembourse_le, remb_nangu_id FROM courses WHERE id = $1', [Number(courseId)])).rows[0];
+  if (!x) throw new HttpErreur(404, 'Course introuvable');
+  if (x.paiement === 'especes' || x.paiement_statut !== 'paye' || !x.nangu_id) throw new HttpErreur(400, 'Cette course n\'a pas été payée en ligne : rien à rembourser');
+  if (x.rembourse_le) throw new HttpErreur(409, 'Cette course est déjà remboursée');
+  if (x.remb_nangu_id) throw new HttpErreur(409, 'Un remboursement est déjà demandé pour cette course');
+  const m = montant ? Math.round(Number(montant)) : null;
+  if (m !== null && (!Number.isFinite(m) || m <= 0)) throw new HttpErreur(400, 'Montant invalide');
+  let r;
+  try {
+    r = await nangu.rembourser(c.env, x.nangu_id, { ...(m ? { amount: m } : {}), reason: String(motif || 'Commande annulée').slice(0, 200) });
+  } catch (e) { throw new HttpErreur(e.statutHttp === 409 ? 409 : 502, raison(e)); }
+  await c.db.query(
+    `UPDATE courses SET remb_nangu_id = $2, remb_demande_le = ${MAINTENANT},
+       statut = CASE WHEN statut IN ('livree', 'annulee') THEN statut ELSE 'annulee' END,
+       annulee_le = CASE WHEN statut IN ('livree', 'annulee') THEN annulee_le ELSE ${MAINTENANT} END
+     WHERE id = $1`, [x.id, r.id]
+  );
+  await diffuserMaj(c, x.id, { message: `Votre remboursement de ${fcfa(r.amount || m || x.montant_du || x.prix)} est en cours. Vous serez prévenu dès qu'il est fait.`, titre: 'Remboursement en cours' });
+  return r;
+}
+
+export async function appliquerRemboursement(c, paiement, remboursement) {
+  const pid = paiement && paiement.id;
+  const x = pid && (await c.db.query('SELECT id, rembourse_le FROM courses WHERE nangu_id = $1', [pid])).rows[0];
+  if (!x || x.rembourse_le) return false;
+  const montant = Number((remboursement && remboursement.amount) || (paiement && paiement.amount_refunded)) || null;
+  await c.db.query(
+    `UPDATE courses SET rembourse_le = ${MAINTENANT}, rembourse_montant = $2, rembourse_ref = $3,
+       statut = CASE WHEN statut IN ('livree', 'annulee') THEN statut ELSE 'annulee' END,
+       annulee_le = CASE WHEN statut IN ('livree', 'annulee') THEN annulee_le ELSE ${MAINTENANT} END
+     WHERE id = $1`, [x.id, montant, (remboursement && remboursement.id) || 'nangu']
+  );
+  await diffuserMaj(c, x.id, { message: `Vous avez été remboursé${montant ? ` de ${fcfa(montant)}` : ''}. Nous sommes désolés pour ce désagrément.`, titre: 'Remboursement effectué' });
+  return true;
+}
+
+export async function releverRemboursements(c) {
+  if (!nangu.actif(c.env)) return 0;
+  const r = await c.db.query('SELECT id, nangu_id, remb_nangu_id FROM courses WHERE remb_nangu_id IS NOT NULL AND rembourse_le IS NULL LIMIT 30');
+  for (const x of r.rows) {
+    try {
+      const rf = await nangu.lireRemboursement(c.env, x.remb_nangu_id);
+      if (rf.status === 'succeeded') await appliquerRemboursement(c, { id: x.nangu_id }, rf);
+      else if (rf.status === 'canceled') await c.db.query('UPDATE courses SET remb_nangu_id = NULL, remb_demande_le = NULL WHERE id = $1', [x.id]);
+    } catch (e) { console.error('Relève remboursement :', e.message); }
+  }
+  return r.rows.length;
+}

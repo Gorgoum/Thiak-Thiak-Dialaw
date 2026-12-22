@@ -41,6 +41,7 @@ const vueCommande = (c) => ({
   id: c.id, statut: c.statut, description: c.description, montant_achat: c.montant_achat,
   cree_le: c.cree_le, acceptee_le: c.acceptee_le, arrive_le: c.arrive_le, recuperee_le: c.recuperee_le, livree_le: c.livree_le, annulee_le: c.annulee_le,
   plats_prets_le: c.plats_prets_le, commission_resto: c.commission_resto || 0,
+  paiement: c.paiement, paye_en_ligne: c.paiement !== 'especes' && c.paiement_statut === 'paye',
   resto_valide_le: c.resto_valide_le || null, resto_refuse_le: c.resto_refuse_le || null, resto_motif: c.resto_motif || null, client_prenom: String(c.client_nom || '').split(/\s+/)[0],
   livreur_nom: c.livreur_nom || null, livreur_tel: c.livreur_tel || null, livreur_vehicule: c.livreur_vehicule || null,
 });
@@ -53,8 +54,11 @@ function lireRestaurant(b, creation) {
     code: texte(b.code, 40).toLowerCase(), telephone: normaliserTel(b.telephone), lat, lng,
     site: texte(b.site, 200) || null,
     commission_pct: Math.max(0, Math.min(50, Math.round(Number(b.commission_pct ?? 10)) || 0)),
+    versement_tel: b.versement_tel ? normaliserTel(b.versement_tel) : null,
+    versement_fournisseur: b.versement_fournisseur === 'orange_money' ? 'orange_money' : 'wave',
   };
   if (r.site && !/^https:\/\/[^\s]+$/.test(r.site)) throw new HttpErreur(400, 'Adresse du site invalide (https://…)');
+  if (b.versement_tel && !r.versement_tel) throw new HttpErreur(400, 'Numéro de versement invalide (ex : 77 123 45 67)');
   if (r.nom.length < 2) throw new HttpErreur(400, 'Indiquez le nom du restaurant');
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new HttpErreur(400, 'Position du restaurant invalide');
   if (creation) {
@@ -174,7 +178,7 @@ export function enregistrer(r) {
   // ---------------------------------------------------------------- gestion par l'admin
   r.get('/api/admin/restaurants', async (req, c) => {
     await exiger(req, c, 'admin');
-    const res = await c.db.query('SELECT id, code, nom, telephone, lat, lng, adresse, actif, site, commission_pct, cree_le FROM restaurants ORDER BY nom');
+    const res = await c.db.query('SELECT id, code, nom, telephone, lat, lng, adresse, actif, site, commission_pct, versement_tel, versement_fournisseur, cree_le FROM restaurants ORDER BY nom');
     const nb = new Map((await c.db.query('SELECT restaurant_id, COUNT(*) AS n FROM courses WHERE restaurant_id IS NOT NULL GROUP BY restaurant_id')).rows.map((x) => [x.restaurant_id, Number(x.n)]));
     return json(res.rows.map((x) => ({ ...x, nb_commandes: nb.get(x.id) || 0 })));
   });
@@ -215,7 +219,7 @@ export function enregistrer(r) {
     const b = await lireCorps(req);
     const x = lireRestaurant(b, false);
     const id = Number(c.params.id);
-    await c.db.query('UPDATE restaurants SET nom = $2, adresse = $3, lat = $4, lng = $5, actif = $6, site = $7, commission_pct = $8 WHERE id = $1', [id, x.nom, x.adresse, x.lat, x.lng, x.actif, x.site, x.commission_pct]);
+    await c.db.query('UPDATE restaurants SET nom = $2, adresse = $3, lat = $4, lng = $5, actif = $6, site = $7, commission_pct = $8, versement_tel = $9, versement_fournisseur = $10 WHERE id = $1', [id, x.nom, x.adresse, x.lat, x.lng, x.actif, x.site, x.commission_pct, x.versement_tel, x.versement_fournisseur]);
     if (b.pin) await c.db.query('UPDATE restaurants SET pin_hash = $2 WHERE id = $1', [id, await hacherPin(String(b.pin))]);
     // nouveau numéro de connexion (unique entre restaurants)
     if (b.telephone) {

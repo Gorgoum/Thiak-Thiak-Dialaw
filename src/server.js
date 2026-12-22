@@ -111,6 +111,12 @@ io.on('connection', (socket) => {
 const PORT = Number(process.env.PORT) || 3000;
 // toutes les minutes : commandes de restaurant sans réponse du gérant → annulées
 setInterval(() => require('./routes/restaurant').expirerCommandes(io).catch((e) => console.error('Expiration :', e.message)), 60000).unref();
+// toutes les minutes : versements et remboursements Nangu pas encore confirmés (secours au webhook)
+setInterval(() => {
+  const v = require('./versements');
+  v.releverVersements().catch((e) => console.error('Relève versements :', e.message));
+  v.releverRemboursements(io).catch((e) => console.error('Relève remboursements :', e.message));
+}, 60000).unref();
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Yobalema Yène démarré sur http://localhost:${PORT}`);

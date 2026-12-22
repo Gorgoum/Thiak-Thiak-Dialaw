@@ -205,3 +205,30 @@ ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS cle_hash TEXT;
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS resto_valide_le TIMESTAMPTZ;
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS resto_refuse_le TIMESTAMPTZ;
 ALTER TABLE courses ADD COLUMN IF NOT EXISTS resto_motif TEXT;
+
+-- Versements Nangu (téléphone de caisse) : part des livreurs, plats des restaurants (commandes payées en ligne).
+CREATE TABLE IF NOT EXISTS versements (
+  id            SERIAL PRIMARY KEY,
+  nangu_id      TEXT UNIQUE,
+  type          TEXT NOT NULL,
+  livreur_id    INTEGER,
+  restaurant_id INTEGER,
+  course_id     INTEGER,
+  telephone     TEXT NOT NULL,
+  fournisseur   TEXT NOT NULL,
+  montant       INTEGER NOT NULL,
+  commission    INTEGER,
+  frais         INTEGER,
+  statut        TEXT NOT NULL DEFAULT 'pending',
+  erreur        TEXT,
+  reference     TEXT NOT NULL UNIQUE,
+  regle         BOOLEAN NOT NULL DEFAULT FALSE,
+  admin_id      INTEGER,
+  cree_le       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  maj_le        TIMESTAMPTZ
+);
+-- Remboursement demandé à Nangu (rfd_…), et numéro de versement des restaurants
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS remb_nangu_id TEXT;
+ALTER TABLE courses ADD COLUMN IF NOT EXISTS remb_demande_le TIMESTAMPTZ;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS versement_tel TEXT;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS versement_fournisseur TEXT NOT NULL DEFAULT 'wave';

@@ -7,6 +7,8 @@ import { SELECT_COURSE, diffuserMaj, notifierNouvelleCourse, lireCourse, message
 import { rapprocher, validerManuellement, demanderPaiement } from '../paiements.js';
 import { envoyer } from '../push.js';
 import * as argent from '../argent.js';
+import * as versements from '../versements.js';
+import * as nangu from '../nangu.js';
 import { CATEGORIES } from '../lieux.js';
 
 const CLES = ['prix_base', 'prix_km', 'prix_min', 'facteur_route', 'commission_pct', 'rayon_km', 'zone_km', 'plafond_dette', 'coef_voiture', 'coef_confort', 'rayon_arrivee_m', 'frais_service', 'frais_achat_pct', 'frais_achat_min', 'frais_wave_pct', 'frais_om_pct'];
@@ -319,6 +321,12 @@ export function enregistrerGestion(r) {
     if (FINIES.includes(course.statut)) throw new HttpErreur(400, 'Cette course est déjà terminée');
     const b = await lireCorps(req).catch(() => ({}));
     await c.db.query(`UPDATE courses SET statut = 'annulee', annulee_le = ${MAINTENANT} WHERE id = $1`, [course.id]);
+    // paiement en ligne pas encore payé : le lien Wave / Orange Money est fermé chez Nangu
+    const pay = (await c.db.query('SELECT nangu_id, paiement_statut FROM courses WHERE id = $1', [course.id])).rows[0];
+    if (pay && pay.nangu_id && pay.paiement_statut === 'en_attente') {
+      await c.db.query("UPDATE courses SET paiement_statut = 'annule' WHERE id = $1", [course.id]);
+      c.attendre(nangu.annulerPaiement(c.env, pay.nangu_id).catch((e) => console.error('Annulation Nangu :', e.message)));
+    }
     const avant = await lireCourse(c, course.id);
     const message = String(b.message || '').trim().slice(0, 500) || messageExcuse(avant);
     const maj = await diffuserMaj(c, course.id, { message, titre: 'Course annulée', urgent: true });
@@ -326,6 +334,26 @@ export function enregistrerGestion(r) {
   });
 
   // Remboursement fait à la main dans Wave Business / Orange Money : on l'enregistre et on prévient le client
+  // ---------- Nangu : versements et remboursements ----------
+  r.post('/api/admin/livreurs/:id/verser', async (req, c) => {
+    const admin = await exigerAdmin(req, c);
+    const b = await lireCorps(req).catch(() => ({}));
+    return json(await versements.verserLivreur(c, Number(c.params.id), { fournisseur: b.fournisseur, adminId: (admin && admin.id) || (c.user && c.user.id) }), 201);
+  });
+  r.get('/api/admin/versements', async (req, c) => {
+    await exigerAdmin(req, c);
+    const t = c.url.searchParams.get('type');
+    return json(await versements.listerVersements(c, { type: ['livreur', 'restaurant'].includes(t) ? t : null }));
+  });
+  r.post('/api/admin/versements/restaurant/:courseId/relancer', async (req, c) => {
+    await exigerAdmin(req, c);
+    return json(await versements.relancerVersementRestaurant(c, Number(c.params.courseId)), 201);
+  });
+  r.post('/api/admin/courses/:id/rembourser-nangu', async (req, c) => {
+    await exigerAdmin(req, c);
+    return json(await versements.demanderRemboursement(c, Number(c.params.id), await lireCorps(req).catch(() => ({}))), 201);
+  });
+
   r.post('/api/admin/courses/:id/rembourser', async (req, c) => {
     await exigerAdmin(req, c);
     const course = await lireCourse(c, Number(c.params.id));

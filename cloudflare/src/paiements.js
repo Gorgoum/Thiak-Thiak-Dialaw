@@ -8,6 +8,7 @@ import { MAINTENANT } from './db.js';
 import * as nangu from './nangu.js';
 import { notifierNouvelleCourse, diffuserMaj } from './courses-service.js';
 import { envoyer } from './push.js';
+import { appliquerVersement, appliquerRemboursement } from './versements.js';
 
 const DELAI_PAIEMENT = 10 * 60;
 const NOMS = { wave: 'Wave', orange_money: 'Orange Money' };
@@ -159,5 +160,8 @@ export async function traiterEvenement(c, evt) {
   if (deja.rows.length) return false;
   await c.db.query('INSERT INTO evenements_nangu (id, type) VALUES ($1, $2)', [evt.id, String(evt.type)]);
   if (['payment.succeeded', 'payment.expired', 'payment.canceled'].includes(evt.type)) await appliquer(c, evt.data && evt.data.payment);
+  // versements (payout.*) et remboursement fait (payment.refunded)
+  if (String(evt.type).startsWith('payout.')) await appliquerVersement(c, evt.data && evt.data.payout);
+  if (evt.type === 'payment.refunded') await appliquerRemboursement(c, evt.data && evt.data.payment, evt.data && evt.data.refund);
   return true;
 }

@@ -75,10 +75,46 @@ async function chargerSoldes() {
       <td><b>${esc(l.nom)}</b><br>${lienTel(l.telephone)}</td>
       <td>${phraseSolde(l.solde)}
         <div class="actions-ligne" style="margin-top:8px">
-          ${l.solde ? `<button class="${l.solde > 0 ? 'jaune' : 'ok'}" data-regler="${l.id}">${ico('banknote', 'ic-sm')} Régler</button>` : ''}
+          ${l.solde > 0 ? `<button class="jaune" data-verser="${l.id}">${ico('send', 'ic-sm')} Verser par Nangu</button>` : ''}
+          ${l.solde ? `<button class="${l.solde > 0 ? '' : 'ok'}" data-regler="${l.id}">${ico('banknote', 'ic-sm')} ${l.solde > 0 ? 'Réglé à la main' : 'Régler'}</button>` : ''}
           <button data-historique="${l.id}">${ico('history', 'ic-sm')} Historique</button></div></td>
       <td>${l.dernier_reglement ? dateCourte(l.dernier_reglement) : '–'}</td>
     </tr>`).join('') || '<tr><td colspan="3" class="vide">Aucune course livrée pour l\'instant.</td></tr>'}`;
+}
+
+/** Versements Nangu récents (livreurs et restaurants), avec relance d'un versement raté à un restaurant. */
+const ETATS_VERSEMENT = { pending: 'À faire', processing: 'En cours', succeeded: 'Versé', failed: 'Pas parti', requires_review: 'À vérifier', canceled: 'Annulé', erreur: 'Refusé par Nangu' };
+async function chargerVersements() {
+  let l;
+  try { l = await api('GET', '/api/admin/versements'); } catch { return; }
+  document.getElementById('versements').innerHTML = l.length ? `
+    <tr><th>Date</th><th>Pour</th><th>Montant</th><th>Moyen</th><th>État</th><th></th></tr>
+    ${l.map((v) => `<tr>
+      <td>${dateCourte(v.cree_le)}</td>
+      <td>${v.type === 'livreur' ? `Livreur : <b>${esc(v.livreur_nom || '')}</b>` : `Restaurant : <b>${esc(v.restaurant_nom || '')}</b><br><small class="meta">commande n° ${v.course_id}${v.commission ? ` · commission ${fcfa(v.commission)}` : ''}</small>`}</td>
+      <td><b>${fcfa(v.montant)}</b>${v.frais ? `<br><small class="meta">frais ${fcfa(v.frais)}</small>` : ''}</td>
+      <td>${v.fournisseur === 'wave' ? 'Wave' : 'Orange Money'}<br>${lienTel(v.telephone)}</td>
+      <td><span class="badge ${v.statut === 'succeeded' ? 'b-livree' : ['failed', 'erreur', 'canceled'].includes(v.statut) ? 'b-annulee' : 'b-en_attente'}">${ETATS_VERSEMENT[v.statut] || v.statut}</span>${v.erreur ? `<br><small class="meta">${esc(v.erreur)}</small>` : ''}</td>
+      <td>${v.type === 'restaurant' && ['failed', 'erreur', 'canceled'].includes(v.statut) ? `<button data-relancer-versement="${v.course_id}">${ico('refresh-cw', 'ic-sm')} Relancer</button>` : ''}</td>
+    </tr>`).join('')}` : '<tr><td class="vide">Aucun versement pour le moment.</td></tr>';
+}
+document.getElementById('versements').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-relancer-versement]');
+  if (!b) return;
+  b.disabled = true;
+  try { await api('POST', `/api/admin/versements/restaurant/${b.dataset.relancerVersement}/relancer`); toast('Versement relancé'); } catch (err) { toast(err.message, true); }
+  chargerVersements();
+});
+function fenetreVersement(l) {
+  ouvrirFenetre(`Verser à ${l.nom} par Nangu`, `
+    <div class="solde solde-plus" style="margin-bottom:14px"><small>La plateforme lui doit</small><b>${fcfa(l.solde)}</b>
+      <span>Le téléphone de caisse Nangu envoie ce montant au ${esc(telAffiche(l.telephone))}. Quand l'opérateur confirme, le règlement s'enregistre tout seul.</span></div>
+    <label>Par<select name="fournisseur"><option value="orange_money">Orange Money (#144#)</option><option value="wave">Wave (#2171#)</option></select></label>`,
+  async (d) => {
+    await api('POST', `/api/admin/livreurs/${l.id}/verser`, d);
+    toast(`Versement de ${fcfa(l.solde)} demandé au téléphone de caisse.`);
+    chargerVersements();
+  }, 'Verser');
 }
 
 function fenetreReglement(l) {
@@ -109,9 +145,10 @@ async function fenetreHistorique(l) {
 document.getElementById('soldes').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  const l = soldes.find((x) => x.id === Number(b.dataset.regler || b.dataset.historique));
+  const l = soldes.find((x) => x.id === Number(b.dataset.verser || b.dataset.regler || b.dataset.historique));
   if (!l) return;
-  if (b.dataset.regler) fenetreReglement(l);
+  if (b.dataset.verser) fenetreVersement(l);
+  else if (b.dataset.regler) fenetreReglement(l);
   else fenetreHistorique(l).catch((err) => toast(err.message, true));
 });
 
@@ -200,6 +237,10 @@ function fenetreRestaurant(r = null) {
     ${champ('Téléphone (connexion)', 'telephone', x.telephone, 'required type="tel" inputmode="tel" placeholder="77 123 45 67"')}
     ${champ(r ? 'Nouveau code PIN (laisser vide pour ne pas changer)' : 'Code PIN (4 chiffres)', 'pin', '', `${r ? '' : 'required'} inputmode="numeric" pattern="\\d{4}" maxlength="4" autocomplete="new-password"`)}
     ${champ('Site du restaurant (menu en ligne, ouvert depuis la tuile Food)', 'site', x.site, 'type="url" placeholder="https://…" autocomplete="off"')}
+    <div class="grille-2">
+      ${champ('Numéro de versement (Nangu)', 'versement_tel', x.versement_tel || '', 'type="tel" inputmode="tel" placeholder="vide : son téléphone"')}
+      <label>Versé par<select name="versement_fournisseur"><option value="wave" ${x.versement_fournisseur !== 'orange_money' ? 'selected' : ''}>Wave</option><option value="orange_money" ${x.versement_fournisseur === 'orange_money' ? 'selected' : ''}>Orange Money</option></select></label>
+    </div>
     ${champ('Commission Yobalema sur les plats (%)', 'commission_pct', x.commission_pct ?? 10, 'type="number" min="0" max="50" step="1" inputmode="numeric"')}
     ${champ('Adresse (repère connu)', 'adresse', x.adresse, 'maxlength="160" placeholder="Face à la mosquée de Yène Kao"')}
     <div class="grille-2">
@@ -316,11 +357,15 @@ function fenetreCourse(x) {
   const trajetX = x.service === 'trajet';
   const excuse = `Nous sommes désolés : aucun${trajetX ? 'e voiture n\'est disponible' : ' livreur n\'est disponible'} pour le moment, votre ${trajetX ? 'course' : 'livraison'} est annulée. Votre paiement de ${fcfa(montantPaye)} vous a été remboursé par ${moyen}. Merci de votre compréhension. Yobalema Yène`;
   const aRembourser = enLigne && x.paiement_statut === 'paye' && !x.rembourse_le && x.statut !== 'livree';
+  const rembEnCours = !x.rembourse_le && x.remb_nangu_id;
   const blocRemboursement = x.rembourse_le
     ? `<div class="bloc-paiement paye"><div><b>${ico('circle-check', 'ic-sm')} Remboursé : ${fcfa(x.rembourse_montant)} par ${moyen}</b><small>le ${dateCourte(x.rembourse_le)}${x.rembourse_ref ? ` · réf. ${esc(x.rembourse_ref)}` : ''}</small></div></div>`
+    : rembEnCours ? `<div class="bloc-paiement"><div><b>${ico('clock', 'ic-sm')} Remboursement demandé à Nangu</b><small>le ${dateCourte(x.remb_demande_le)} · à faire dans ${moyen} Business (bouton « Rembourser » du paiement). La course se mettra à jour toute seule.</small></div></div>`
     : aRembourser ? `
     <div class="bloc-remboursement">
       <b>${ico('undo-2', 'ic-sm')} Rembourser le client${x.statut === 'annulee' ? '' : ' et annuler la course'}</b>
+      <div class="ligne-action" style="margin:8px 0 4px"><button type="button" class="ok" data-action="rembourser-nangu">${ico('undo-2', 'ic-sm')} Rembourser par Nangu (recommandé)</button></div>
+      <p class="meta" style="margin:0 0 10px">Nangu crée la demande : faites-la ensuite dans ${moyen} Business. Quand c'est fait, la course passe toute seule en « remboursée » et le client est prévenu. Sinon, à la main :</p>
       <ol>
         <li>Dans <b>${moyen} Business</b>, envoyez <b>${fcfa(montantPaye)}</b> au <b>${telClient ? telAffiche(telClient) : 'client'}</b> (${esc(x.client_nom || '')}).</li>
         <li>Prévenez le client (le message part aussi en notification sur son téléphone).</li>
@@ -370,6 +415,7 @@ function fenetreCourse(x) {
       liberer: 'Retirer le livreur et proposer de nouveau cette course aux autres livreurs ?',
       terminer: 'Marquer cette course comme livrée ?',
       annuler: `Annuler la course n° ${x.id} ? Le client recevra un message d'excuse.`,
+      'rembourser-nangu': `Demander à Nangu le remboursement de ${fcfa(x.montant_du || x.prix)} au client ?\n\nVous le ferez ensuite dans ${x.paiement === 'orange_money' ? 'Orange Money' : 'Wave'} Business. La course est annulée et le client prévenu.`,
       rembourser: `Avez-vous bien envoyé ${fcfa(x.montant_du || x.prix)} au client dans ${x.paiement === 'orange_money' ? 'Orange Money' : 'Wave'} Business ?\n\nLa course sera annulée, notée remboursée, et le client prévenu.`,
       supprimer: `Supprimer définitivement la course n° ${x.id} ? Elle disparaîtra aussi des statistiques.`,
     };
@@ -389,7 +435,10 @@ function fenetreCourse(x) {
         toutCharger();
         return;
       }
-      if (a === 'rembourser') {
+      if (a === 'rembourser-nangu') {
+        await api('POST', `/api/admin/courses/${x.id}/rembourser-nangu`, { motif: 'Commande annulée' });
+        toast(`Remboursement demandé à Nangu : faites-le dans ${moyen} Business. La course se mettra à jour toute seule.`);
+      } else if (a === 'rembourser') {
         await api('POST', `/api/admin/courses/${x.id}/rembourser`, {
           reference: document.getElementById('ref-remboursement').value,
           message: document.getElementById('message-excuse').value,
@@ -449,7 +498,7 @@ async function chargerTransactions() {
 }
 document.getElementById('mois-transactions').addEventListener('change', () => chargerTransactions().catch((e) => toast(e.message, true)));
 
-const toutCharger = () => Promise.all([chargerStats(), chargerLivreurs(), chargerRestaurants(), chargerCourses(), chargerAdmins(), chargerSoldes(), chargerTransactions()]).catch((e) => toast(e.message, true));
+const toutCharger = () => Promise.all([chargerStats(), chargerLivreurs(), chargerRestaurants(), chargerCourses(), chargerAdmins(), chargerSoldes(), chargerVersements(), chargerTransactions()]).catch((e) => toast(e.message, true));
 
 document.getElementById('livreurs').addEventListener('click', async (e) => {
   const b = e.target.closest('button');

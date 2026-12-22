@@ -17,6 +17,7 @@ import { ASSETLINKS } from './applis-android.js';
 import * as divers from './routes/divers.js';
 import * as restaurant from './routes/restaurant.js';
 import { expirerCommandes } from './routes/restaurant.js';
+import { releverVersements, releverRemboursements } from './versements.js';
 
 export { Diffusion } from './temps-reel.js';
 
@@ -68,6 +69,9 @@ export default {
     ctx.waitUntil(releverPaiementsEnAttente(c));
     // commandes de restaurant sans réponse du gérant → annulées, client prévenu
     ctx.waitUntil(expirerCommandes(c).catch((e) => console.error('Expiration :', e.message)));
+    // versements et remboursements Nangu pas encore confirmés (secours au webhook)
+    ctx.waitUntil(releverVersements(c).catch((e) => console.error('Relève versements :', e.message)));
+    ctx.waitUntil(releverRemboursements(c).catch((e) => console.error('Relève remboursements :', e.message)));
   },
 
   async fetch(req, env, ctx) {

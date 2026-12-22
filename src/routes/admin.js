@@ -317,10 +317,32 @@ router.post('/courses/:id/annuler', a(async (req, res) => {
   if (!c) return res.status(404).json({ erreur: 'Course introuvable' });
   if (FINIES.includes(c.statut)) return res.status(400).json({ erreur: 'Cette course est déjà terminée' });
   await query(`UPDATE courses SET statut = 'annulee', annulee_le = now() WHERE id = $1`, [req.params.id]);
+  // paiement en ligne pas encore payé : le lien Wave / Orange Money est fermé chez Nangu
+  const pay = (await query('SELECT nangu_id, paiement_statut FROM courses WHERE id = $1', [req.params.id])).rows[0];
+  if (pay && pay.nangu_id && pay.paiement_statut === 'en_attente') {
+    await query("UPDATE courses SET paiement_statut = 'annule' WHERE id = $1", [req.params.id]);
+    require('../nangu').annulerPaiement(pay.nangu_id).catch((e) => console.error('Annulation Nangu :', e.message));
+  }
   const avant = await lireCourse(req.params.id);
   const message = String((req.body || {}).message || '').trim().slice(0, 500) || messageExcuse(avant);
   const course = await diffuserMaj(req.app.get('io'), req.params.id, { message, titre: 'Course annulée', urgent: true });
   res.json({ ...course, a_rembourser: c.paiement_statut === 'paye' });
+}));
+
+// ---------- Nangu : versements et remboursements ----------
+const versements = require('../versements');
+router.post('/livreurs/:id/verser', a(async (req, res) => {
+  try { res.status(201).json(await versements.verserLivreur(Number(req.params.id), { fournisseur: (req.body || {}).fournisseur, adminId: req.user.id })); }
+  catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }
+}));
+router.get('/versements', a(async (req, res) => res.json(await versements.listerVersements({ type: ['livreur', 'restaurant'].includes(req.query.type) ? req.query.type : null }))));
+router.post('/versements/restaurant/:courseId/relancer', a(async (req, res) => {
+  try { res.status(201).json(await versements.relancerVersementRestaurant(Number(req.params.courseId))); }
+  catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }
+}));
+router.post('/courses/:id/rembourser-nangu', a(async (req, res) => {
+  try { res.status(201).json(await versements.demanderRemboursement(req.app.get('io'), Number(req.params.id), req.body || {})); }
+  catch (e) { res.status(e.status || 500).json({ erreur: e.message }); }
 }));
 
 // Remboursement fait à la main dans Wave Business / Orange Money : on l'enregistre et on prévient le client

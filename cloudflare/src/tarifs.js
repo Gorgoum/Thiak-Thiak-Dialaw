@@ -60,7 +60,8 @@ export function partage(course, p) {
   // commission de Yobalema sur les plats d'un restaurant partenaire : le livreur a remis au restaurant
   // le prix des plats moins cette commission (c'est ce qu'il a avancé)
   const commissionResto = course.restaurant_id ? Number(course.commission_resto) || 0 : 0;
-  const platsAvances = enLigne && course.restaurant_id ? Math.max(0, (Number(course.montant_achat) || 0) - commissionResto) : 0;
+  // payée en ligne : c'est Nangu qui verse le restaurant, le livreur n'avance rien
+  const platsAvances = 0;
   const fraisPaiement = enLigne ? Math.round(((prix + platsAvances) * (pct ?? 1)) / 100) : 0;
   return {
     prix, base, commission, en_ligne: enLigne, plats_avances: platsAvances, commission_resto: commissionResto,

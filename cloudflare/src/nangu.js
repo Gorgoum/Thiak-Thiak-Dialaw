@@ -24,7 +24,7 @@ async function appeler(env, methode, chemin, corps, entetes = {}) {
     });
   } catch { throw new Error('Service de paiement injoignable'); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((d.error && d.error.message) || `Erreur du service de paiement (${r.status})`);
+  if (!r.ok) throw Object.assign(new Error((d.error && d.error.message) || `Erreur du service de paiement (${r.status})`), { statutHttp: r.status, code: d.error && d.error.code });
   return d;
 }
 
@@ -45,6 +45,11 @@ export function creerPaiement(env, course, fournisseur) {
 
 export const lirePaiement = (env, id) => appeler(env, 'GET', `/v1/payments/${encodeURIComponent(id)}`);
 export const annulerPaiement = (env, id) => appeler(env, 'POST', `/v1/payments/${encodeURIComponent(id)}/cancel`);
+// Versements (téléphone de caisse) et remboursements. Clé d'idempotence = référence : un nouvel essai ne double rien.
+export const creerVersement = (env, corps) => appeler(env, 'POST', '/v1/payouts', corps, { 'Idempotency-Key': `yob-${corps.reference}` });
+export const lireVersement = (env, id) => appeler(env, 'GET', `/v1/payouts/${encodeURIComponent(id)}`);
+export const rembourser = (env, paiementId, corps) => appeler(env, 'POST', `/v1/payments/${encodeURIComponent(paiementId)}/refund`, corps);
+export const lireRemboursement = (env, id) => appeler(env, 'GET', `/v1/refunds/${encodeURIComponent(id)}`);
 
 export function infosPaiement(env, p) {
   return {

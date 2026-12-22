@@ -71,7 +71,7 @@ function carte(c) {
         <span class="meta">${heure(c.cree_le)}${c.client_prenom ? ` · pour ${esc(c.client_prenom)}` : ''}</span>
       </header>
       <ul class="plats-commande">${plats}</ul>
-      <div class="commande-total">Le livreur vous remet : <b>${fcfa(c.montant_achat - (c.commission_resto || 0))}</b>${c.commission_resto ? `<br><small class="meta">Plats ${fcfa(c.montant_achat)} − commission Yobalema ${fcfa(c.commission_resto)}</small>` : ''}</div>
+      <div class="commande-total">${c.paye_en_ligne ? 'Payé en ligne : Yobalema vous verse' : 'Le livreur vous remet'} : <b>${fcfa(c.montant_achat - (c.commission_resto || 0))}</b>${c.paye_en_ligne ? ' <small class="meta">(Wave / Orange Money, après la livraison)</small>' : ''}${c.commission_resto ? `<br><small class="meta">Plats ${fcfa(c.montant_achat)} − commission Yobalema ${fcfa(c.commission_resto)}</small>` : ''}</div>
       <div class="etape-resto ${e.classe}">${e.texte}</div>
       ${enCours && !c.resto_valide_le ? `<div class="boutons-validation"><button class="primaire" data-valider="${c.id}">${ico('check')} Valider</button><button class="danger" data-refuser="${c.id}">${ico('x')} Refuser</button></div>` : ''}
       ${enCours && c.resto_valide_le && c.statut !== 'recuperee' ? (c.plats_prets_le
