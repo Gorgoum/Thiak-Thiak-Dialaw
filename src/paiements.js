@@ -27,7 +27,7 @@ const alerterLivreur = (livreurId, titre, corps) => livreurId && push.envoyer([l
  */
 async function demanderPaiement(io, courseId, origine) {
   const c = (await query(
-    `SELECT id, suivi_token, prix, montant_achat, restaurant_id, client_tel, depart_repere, arrivee_repere, paiement, paiement_statut, nangu_id
+    `SELECT id, service, suivi_token, prix, montant_achat, restaurant_id, client_tel, depart_repere, arrivee_repere, paiement, paiement_statut, nangu_id
      FROM courses WHERE id = $1`, [courseId]
   )).rows[0];
   if (!c || c.paiement === 'especes' || c.paiement_statut === 'paye') return null;
@@ -44,7 +44,7 @@ async function demanderPaiement(io, courseId, origine) {
     const retour = origine && origine.startsWith('https://') ? `${origine}/retour-paiement/${c.suivi_token}` : null;
     p = await nangu.creerPaiement({
       id: c.id, suivi: c.suivi_token, essai: Date.now().toString(36), prix: c.prix + (c.restaurant_id ? Number(c.montant_achat) || 0 : 0), client_tel: c.client_tel,
-      depart_repere: c.depart_repere, arrivee_repere: c.arrivee_repere, retour, expireDans: DELAI_PAIEMENT,
+      service: c.service, depart_repere: c.depart_repere, arrivee_repere: c.arrivee_repere, retour, expireDans: DELAI_PAIEMENT,
     }, c.paiement);
     const infos = nangu.infosPaiement(p);
     await query(`UPDATE courses SET nangu_id = $2, montant_du = $3, paiement_infos = $4, paiement_statut = 'en_attente' WHERE id = $1`,
