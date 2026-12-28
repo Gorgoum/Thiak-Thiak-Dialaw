@@ -1760,3 +1760,37 @@ body.page-livreur main { max-width: 1180px; }
 @media (prefers-color-scheme: dark) {
   .pastille-ic { background: rgb(255 255 255 / .08); color: #8fb6ff; }
 }
+
+/* ===== Espace chauffeur sur téléphone (l'usage normal des chauffeurs) ===== */
+@media (max-width: 640px) {
+  body.page-livreur main { padding: 12px 12px 28px; }
+  .page-livreur #deco { width: 44px; height: 44px; padding: 0; border-radius: 14px; display: inline-grid; place-items: center; }
+  .page-livreur #deco .txt-large { display: none; }
+  .tableau-livreur { padding: 16px 14px 14px; border-radius: 20px; margin-bottom: 12px; }
+  .tl-haut { flex-wrap: nowrap; gap: 10px; }
+  .tableau-livreur .bonjour { min-width: 0; gap: 12px; }
+  .tableau-livreur .bonjour > span:last-child { min-width: 0; }
+  .tableau-livreur .avatar { width: 46px; height: 46px; font-size: 1rem; }
+  .tableau-livreur .nom { font-size: 1.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tableau-livreur .meta { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* notifications : un simple rond avec la cloche */
+  .tableau-livreur #btn-notif { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; font-size: 0; gap: 0; display: inline-grid; place-items: center; align-self: flex-start; }
+  .tableau-livreur #btn-notif .ic { width: 20px; height: 20px; margin: 0; }
+  .tableau-livreur #btn-notif:not(.ok) { background: var(--accent); border-color: var(--accent); animation: tl-pouls-orange 2s infinite; }
+  .tableau-livreur .tl-dispo { margin-top: 14px; min-height: 60px; padding: 12px 14px; font-size: 1.05rem; }
+  .tableau-livreur:has(#dispo:checked) .etat-dispo { display: none; }
+  .tableau-livreur .etat-dispo { font-size: .84rem; }
+  .livreur-grille, .livreur-col { gap: 12px; }
+  .page-livreur .card { padding: 16px 14px; border-radius: 18px; }
+  .page-livreur .card h2 { font-size: 1.1rem; margin-bottom: 12px; }
+  .pastille-ic { width: 32px; height: 32px; border-radius: 10px; }
+  .page-livreur .solde { padding: 16px; }
+  .page-livreur .solde b { font-size: 1.8rem; }
+  .page-livreur #gains .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .page-livreur #gains .stat:first-child { grid-column: auto; }
+  .page-livreur #gains .stat { padding: 10px; }
+  .page-livreur #gains .stat .v { font-size: 1rem; white-space: nowrap; }
+  .page-livreur #gains .stat .l { font-size: .72rem; line-height: 1.25; }
+  .page-livreur .pied { margin-top: 14px; }
+}
+@keyframes tl-pouls-orange { 0% { box-shadow: 0 0 0 0 rgb(255 122 26 / .55); } 70%, 100% { box-shadow: 0 0 0 10px rgb(255 122 26 / 0); } }
