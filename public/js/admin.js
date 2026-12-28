@@ -549,11 +549,13 @@ document.getElementById('restaurants').addEventListener('click', (e) => {
   if (cmd) fenetreCommandesResto(restaurants.find((r) => r.id === Number(cmd.dataset.commandesResto)));
 });
 
-document.getElementById('courses').addEventListener('click', (e) => {
+// la liste des courses (rubrique Courses) et le bandeau « Paiement à vérifier » (Accueil) ouvrent la même fenêtre
+['courses', 'paiements-signales'].forEach((id) => document.getElementById(id).addEventListener('click', (e) => {
   if (e.target.closest('a')) return; // un toucher sur un numéro lance l'appel, sans ouvrir la fenêtre
   const b = e.target.closest('[data-gerer-course]');
-  if (b) fenetreCourse(courses.get(Number(b.dataset.gererCourse)));
-});
+  const x = b && courses.get(Number(b.dataset.gererCourse));
+  if (x) fenetreCourse(x);
+}));
 
 document.getElementById('admins').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
