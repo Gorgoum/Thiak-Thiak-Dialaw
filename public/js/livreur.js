@@ -88,10 +88,29 @@ function majPositionSurCarte() {
   }
 }
 
+// au-delà, le livreur n'est pas mis dans le cadre : la carte montrerait toute la région et A et B se chevaucheraient
+const LOIN_KM = 8;
+
 function recadrerCourse(c) {
   const pts = [[c.depart_lat, c.depart_lng], [c.arrivee_lat, c.arrivee_lng]];
-  if (maPosition) pts.push([maPosition.lat, maPosition.lng]);
-  carteCourse.fitBounds(pts, { padding: [50, 50], maxZoom: 17 });
+  const versDepart = c.statut === 'acceptee';
+  const cible = versDepart ? { lat: c.depart_lat, lng: c.depart_lng } : { lat: c.arrivee_lat, lng: c.arrivee_lng };
+  const km = maPosition ? distanceM(maPosition, cible) / 1000 : null;
+  if (km != null && km <= LOIN_KM) pts.push([maPosition.lat, maPosition.lng]);
+  carteCourse.fitBounds(pts, { padding: [56, 44], maxZoom: 16 });
+  const info = document.getElementById('distance-moi');
+  if (info) {
+    info.textContent = km == null ? '' : km > LOIN_KM
+      ? ` (vous êtes à ${Math.round(km)} km du ${versDepart ? 'départ' : 'lieu de livraison'}, hors de la carte)`
+      : '';
+  }
+}
+
+/** Trait pointillé du départ A vers l'arrivée B, pour voir le sens du trajet. */
+function majTraitCourse(c) {
+  const ll = [[c.depart_lat, c.depart_lng], [c.arrivee_lat, c.arrivee_lng]];
+  if (marqueursCourse.trait) marqueursCourse.trait.setLatLngs(ll);
+  else marqueursCourse.trait = L.polyline(ll, { color: '#0a2463', weight: 4, opacity: .75, dashArray: '2 9', lineCap: 'round', interactive: false }).addTo(carteCourse);
 }
 
 function majCarteCourse(c) {
@@ -116,6 +135,7 @@ function majCarteCourse(c) {
     else marqueursCourse[t] = L.marker(ll, { icon: iconePin(t), keyboard: false }).addTo(carteCourse);
     marqueursCourse[t].bindTooltip(esc(c[t + '_repere']), { direction: 'top', offset: [0, -40] });
   });
+  majTraitCourse(c);
   majPositionSurCarte();
   // paiement en ligne pas encore fait : le livreur attend sur place, pas de guidage (il démarre dès le paiement)
   const enAttente = attentePaiement(c);
