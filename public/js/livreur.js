@@ -283,7 +283,7 @@ function carteActive(c) {
   const attendPaiement = c.paiement !== 'especes' && !payeEnLigne;
   const blocEncaisser = attendPaiement
     ? `<div class="attente-client">${ico('loader-circle', 'tourne')} <div><b>${paiementSignale(c) ? `Le client dit avoir payé ${fcfa(c.montant_du || c.prix)} par ${moyen} : vérification en cours, ne partez pas encore` : `Ne partez pas encore : le client doit payer ${fcfa(c.montant_du || c.prix)} par ${moyen}`}</b>
-        <small>Vous serez prévenu dès qu'il a payé, et le guidage s'affichera. Sans paiement dans les 10 minutes, la course est annulée et vous êtes libéré.</small></div></div>`
+        <small>${paiementSignale(c) ? 'Yobalema vérifie le paiement. Vous serez prévenu dès qu\'il est confirmé, et le guidage s\'affichera.' : 'Vous serez prévenu dès qu\'il a payé, et le guidage s\'affichera. Sans paiement dans les 10 minutes, la course est annulée et vous êtes libéré.'}</small></div></div>`
     : payeEnLigne && !achats
       ? `<div class="devis paye-en-ligne" style="margin-top:10px">${ico('circle-check')} Course déjà payée par ${moyen} : <b>rien à encaisser</b></div>`
       : `<div class="devis" style="margin-top:10px">À encaisser : <span class="prix">${fcfa(aEncaisser)}</span>${detailEncaisser}</div>`;

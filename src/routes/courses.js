@@ -167,10 +167,11 @@ router.post('/suivi/:code/j-ai-paye', a(async (req, res) => {
   const x = (await query('SELECT id, paiement, paiement_statut, nangu_id FROM courses WHERE suivi_token = $1', [req.params.code])).rows[0];
   if (!x) return res.status(404).json({ erreur: 'Course introuvable' });
   if (x.paiement === 'especes' || x.paiement_statut !== 'en_attente') return res.json({ paiement_statut: x.paiement_statut });
-  await query('UPDATE courses SET client_dit_paye_le = coalesce(client_dit_paye_le, now()) WHERE id = $1', [x.id]);
+  const premier = (await query('UPDATE courses SET client_dit_paye_le = now() WHERE id = $1 AND client_dit_paye_le IS NULL RETURNING id', [x.id])).rows[0];
   if (x.nangu_id) await require('../paiements').synchroniser(io, x.nangu_id).catch(() => {});
   await diffuserMaj(io, x.id, { notifierClient: false });
-  const y = (await query('SELECT paiement_statut FROM courses WHERE id = $1', [x.id])).rows[0];
+  const y = (await query('SELECT paiement_statut, montant_du, prix FROM courses WHERE id = $1', [x.id])).rows[0];
+  if (premier && y.paiement_statut !== 'paye') await require('../paiements').alerterAdmins(io, 'Le client dit avoir payé', `Course n° ${x.id} : ${y.montant_du || y.prix} FCFA. Vérifiez Wave Business, puis validez le paiement dans l'admin.`, x.id);
   res.json({ paiement_statut: y.paiement_statut });
 }));
 

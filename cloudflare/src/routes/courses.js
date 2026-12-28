@@ -140,10 +140,11 @@ export function enregistrer(r) {
     const x = (await c.db.query('SELECT id, paiement, paiement_statut, nangu_id FROM courses WHERE suivi_token = $1', [c.params.code])).rows[0];
     if (!x) throw new HttpErreur(404, 'Course introuvable');
     if (x.paiement === 'especes' || x.paiement_statut !== 'en_attente') return json({ paiement_statut: x.paiement_statut });
-    await c.db.query(`UPDATE courses SET client_dit_paye_le = coalesce(client_dit_paye_le, ${MAINTENANT}) WHERE id = $1`, [x.id]);
+    const premier = (await c.db.query(`UPDATE courses SET client_dit_paye_le = ${MAINTENANT} WHERE id = $1 AND client_dit_paye_le IS NULL RETURNING id`, [x.id])).rows[0];
     if (x.nangu_id) await paiements.synchroniser(c, x.nangu_id).catch(() => {});
     await diffuserMaj(c, x.id, { notifierClient: false });
-    const y = (await c.db.query('SELECT paiement_statut FROM courses WHERE id = $1', [x.id])).rows[0];
+    const y = (await c.db.query('SELECT paiement_statut, montant_du, prix FROM courses WHERE id = $1', [x.id])).rows[0];
+    if (premier && y.paiement_statut !== 'paye') await paiements.alerterAdmins(c, 'Le client dit avoir payé', `Course n° ${x.id} : ${y.montant_du || y.prix} FCFA. Vérifiez Wave Business, puis validez le paiement dans l'admin.`, x.id);
     return json({ paiement_statut: y.paiement_statut });
   });
 

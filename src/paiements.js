@@ -14,7 +14,14 @@ const NOMS = { wave: 'Wave', orange_money: 'Orange Money' };
 const fcfa = (n) => Number(n).toLocaleString('fr-FR') + ' FCFA';
 
 async function courseParNangu(nanguId) {
-  return (await query('SELECT id, statut, paiement_statut, livreur_id FROM courses WHERE nangu_id = $1', [nanguId])).rows[0];
+  return (await query('SELECT id, statut, paiement_statut, livreur_id, client_dit_paye_le, paiement_verif_le, montant_du, prix FROM courses WHERE nangu_id = $1', [nanguId])).rows[0];
+}
+
+/** Prévient les admins (notification sur le téléphone + alerte sur la page admin ouverte). */
+async function alerterAdmins(io, titre, corps, courseId) {
+  const ids = (await query("SELECT id FROM utilisateurs WHERE role = 'admin'")).rows.map((x) => x.id);
+  if (io) io.to('admins').emit('paiement:signale', { course_id: courseId, titre, corps });
+  if (ids.length) await push.envoyer(ids, { titre, corps, url: '/admin.html', urgent: true }).catch((e) => console.error('Notification admin :', e.message));
 }
 
 const alerterLivreur = (livreurId, titre, corps) => livreurId && push.envoyer([livreurId], { titre, corps, url: '/livreur.html', urgent: true })
@@ -93,6 +100,11 @@ async function confirmer(io, nanguId, montant) {
 async function terminer(io, nanguId, etat) {
   const c = await courseParNangu(nanguId);
   if (!c || c.paiement_statut === 'paye' || !['attente_paiement', 'en_attente', 'acceptee'].includes(c.statut)) return false;
+  // le client dit avoir payé (ou Nangu a reçu un paiement à vérifier) : on n'annule pas, l'admin tranche
+  if (etat === 'expired' && (c.client_dit_paye_le || c.paiement_verif_le)) {
+    await alerterAdmins(io, 'Paiement à vérifier', `Course n° ${c.id} : le client dit avoir payé ${c.montant_du || c.prix} FCFA mais Nangu ne l'a pas reconnu. Vérifiez Wave Business puis validez.`, c.id);
+    return false;
+  }
   await query(
     `UPDATE courses SET paiement_statut = $2, statut = 'annulee', annulee_le = now()
      WHERE id = $1 AND paiement_statut <> 'paye' AND statut IN ('attente_paiement', 'en_attente', 'acceptee')`,
@@ -191,5 +203,6 @@ async function validerManuellement(io, courseId, { adminId, reference = '' }) {
 }
 
 module.exports = {
+  alerterAdmins,
   confirmer, terminer, appliquer, synchroniser, traiterEvenement, rapprocher, validerManuellement, demanderPaiement,
 };

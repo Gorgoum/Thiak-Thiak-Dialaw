@@ -40,6 +40,13 @@ async function chargerLivreurs() {
 async function chargerCourses() {
   const c = await api('GET', '/api/admin/courses' + (filtre ? '?statut=' + filtre : ''));
   courses = new Map(c.map((x) => [x.id, x]));
+  const signales = c.filter((x) => x.paiement_statut === 'en_attente' && x.statut !== 'annulee' && (x.client_dit_paye_le || x.paiement_verif_le));
+  document.getElementById('paiements-signales').innerHTML = signales.length ? `<div class="card alerte-paiements">
+      <h2>${ico('triangle-alert')} Paiement à vérifier (${signales.length})</h2>
+      <p class="meta">Le client dit avoir payé mais Nangu ne l'a pas reconnu. Vérifiez dans Wave Business (ou Orange Money), puis validez : le chauffeur partira aussitôt.</p>
+      ${signales.map((x) => `<div class="ligne-signale"><div><b>Course n° ${x.id}</b> · ${fcfa(x.montant_du || x.prix)} par ${x.paiement === 'orange_money' ? 'Orange Money' : 'Wave'} · ${esc(x.client_nom)} ${lienTel(x.client_tel)}<br><small class="meta">${x.client_dit_paye_le ? `Le client dit avoir payé le ${dateCourte(x.client_dit_paye_le)}` : 'Nangu : paiement reçu à vérifier'}${x.livreur_nom ? ` · chauffeur : ${esc(x.livreur_nom)}` : ''}</small></div>
+        <button type="button" class="ok" data-gerer-course="${x.id}">${ico('check', 'ic-sm')} Vérifier et valider</button></div>`).join('')}
+    </div>` : '';
   document.getElementById('courses').innerHTML = `
     <tr><th>#</th><th></th><th>Date</th><th>Statut</th><th>Trajet</th><th>Client</th><th>Livreur</th><th>Prix</th></tr>
     ${c.map((x) => `<tr class="ligne-cliquable" data-gerer-course="${x.id}">
@@ -347,7 +354,9 @@ function fenetreCourse(x) {
   const blocPaiement = enLigne ? `
     <div class="bloc-paiement ${x.paiement_statut === 'paye' ? 'paye' : ''}">
       <div><b>${ico(x.paiement_statut === 'paye' ? 'circle-check' : 'wallet', 'ic-sm')} Paiement ${moyen} : ${etatsPaiement[x.paiement_statut] || x.paiement_statut}</b>
-        <small>${fcfa(x.montant_du || x.prix)}${x.paye_le ? ` · reçu le ${dateCourte(x.paye_le)}` : ''}</small></div>
+        <small>${fcfa(x.montant_du || x.prix)}${x.paye_le ? ` · reçu le ${dateCourte(x.paye_le)}` : ''}</small>
+        ${x.paiement_statut !== 'paye' && x.client_dit_paye_le ? `<small class="signale">${ico('triangle-alert', 'ic-sm')} Le client dit avoir payé le ${dateCourte(x.client_dit_paye_le)} : vérifiez Wave Business, puis validez.</small>` : ''}
+        ${x.paiement_statut !== 'paye' && x.paiement_verif_le ? `<small class="signale">${ico('triangle-alert', 'ic-sm')} Nangu a reçu un paiement à vérifier : tranchez dans la console Nangu ou validez ici.</small>` : ''}</div>
       ${x.paiement_statut === 'paye' ? '' : `
         <button type="button" data-action="rapprocher">${ico('refresh-cw', 'ic-sm')} Vérifier auprès de Nangu</button>
         <button type="button" class="ok" data-action="valider-paiement">${ico('check', 'ic-sm')} Valider le paiement manuellement</button>`}
@@ -708,6 +717,8 @@ function initLieux() {
 function demarrer() {
   document.getElementById('auth').hidden = true;
   document.getElementById('app').hidden = false;
+  const cloche = document.getElementById('btn-notif-admin');
+  if (cloche) { cloche.hidden = false; brancherBoutonNotif(cloche); }
   initLieux();
   document.getElementById('deco').hidden = false;
   document.getElementById('deco').onclick = deconnexion;
@@ -715,6 +726,7 @@ function demarrer() {
   chargerParams().catch(() => {});
   const socket = connecterTempsReel();
   socket.on('courses:changement', toutCharger);
+  socket.on('paiement:signale', (a) => { toast(`${a.titre} : ${a.corps}`); try { const ac = new AudioContext(); const o = ac.createOscillator(); o.frequency.value = 880; o.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.4); } catch { /* pas de son */ } toutCharger(); });
   socket.on('livreurs:changement', toutCharger);
   socket.on('lieux:proposes', () => chargerLieuxProposes().catch(() => {}));
 }

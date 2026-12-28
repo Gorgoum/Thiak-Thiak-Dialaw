@@ -15,7 +15,14 @@ const NOMS = { wave: 'Wave', orange_money: 'Orange Money' };
 const fcfa = (n) => Number(n).toLocaleString('fr-FR') + ' FCFA';
 
 const courseParNangu = async (c, id) =>
-  (await c.db.query('SELECT id, statut, paiement_statut, livreur_id FROM courses WHERE nangu_id = $1', [id])).rows[0];
+  (await c.db.query('SELECT id, statut, paiement_statut, livreur_id, client_dit_paye_le, paiement_verif_le, montant_du, prix FROM courses WHERE nangu_id = $1', [id])).rows[0];
+
+/** Prévient les admins (notification sur le téléphone + alerte sur la page admin ouverte). */
+export async function alerterAdmins(c, titre, corps, courseId) {
+  const ids = (await c.db.query("SELECT id FROM utilisateurs WHERE role = 'admin'")).rows.map((x) => x.id);
+  if (c.io) c.io.to('admins').emit('paiement:signale', { course_id: courseId, titre, corps });
+  if (ids.length) c.attendre(envoyer(c, ids, { titre, corps, url: '/admin.html', urgent: true }).catch((e) => console.error('Notification admin :', e.message)));
+}
 
 const alerterLivreur = (c, livreurId, titre, corps) => {
   if (livreurId) c.attendre(envoyer(c, [livreurId], { titre, corps, url: '/livreur.html', urgent: true }).catch((e) => console.error('Notification livreur :', e.message)));
@@ -80,6 +87,11 @@ export async function confirmer(c, nanguId, montant) {
 export async function terminer(c, nanguId, etat) {
   const x = await courseParNangu(c, nanguId);
   if (!x || x.paiement_statut === 'paye' || !['attente_paiement', 'en_attente', 'acceptee'].includes(x.statut)) return false;
+  // le client dit avoir payé (ou Nangu a reçu un paiement à vérifier) : on n'annule pas, l'admin tranche
+  if (etat === 'expired' && (x.client_dit_paye_le || x.paiement_verif_le)) {
+    await alerterAdmins(c, 'Paiement à vérifier', `Course n° ${x.id} : le client dit avoir payé ${x.montant_du || x.prix} FCFA mais Nangu ne l'a pas reconnu. Vérifiez Wave Business puis validez.`, x.id);
+    return false;
+  }
   await c.db.query(
     `UPDATE courses SET paiement_statut = $2, statut = 'annulee', annulee_le = ${MAINTENANT}
      WHERE id = $1 AND paiement_statut <> 'paye' AND statut IN ('attente_paiement', 'en_attente', 'acceptee')`,
