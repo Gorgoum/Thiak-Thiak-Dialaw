@@ -5,39 +5,63 @@
   <meta name="version-app" content="__VERSION_APP__">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Yobalema Admin</title>
-  <meta name="theme-color" content="#0a2a62">
+  <meta name="theme-color" content="#0a2463">
   <link rel="icon" href="/icons/icon-96.png">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="/css/app.css">
-  <style>main { max-width: 1100px; }</style>
+  <style>main { max-width: 1100px; } body.en-console main { max-width: none; padding: 0; }</style>
 </head>
 <body>
-  <header class="entete">
+  <header class="entete" id="entete-auth">
     <a class="marque" href="#"><span class="logo"><img src="/icons/icon-96.png" alt="" width="36" height="36"></span><span>Yobalema <b>Admin</b></span></a>
-    <button id="btn-notif-admin" hidden></button>
-    <button id="deco" hidden>Déconnexion</button>
   </header>
   <main>
     <section id="auth"></section>
 
-    <section id="app" hidden>
-      <div id="paiements-signales"></div>
-      <div class="stats" id="stats"></div>
+    <section id="app" class="console" hidden>
+      <aside class="console-menu">
+        <a class="console-marque" href="#accueil"><span class="logo"><img src="/icons/icon-96.png" alt="" width="34" height="34"></span><span>Yobalema <b>Yène</b></span></a>
+        <div class="console-espace"><small>Espace</small><b>Administration</b></div>
+        <nav id="menu-console" aria-label="Rubriques">
+          <a href="#accueil" data-lien-rubrique="accueil"><svg class="ic"><use href="/icons.svg#house"></use></svg><span>Accueil</span> <span class="pastille" id="nb-signales" hidden></span></a>
+          <a href="#courses" data-lien-rubrique="courses"><svg class="ic"><use href="/icons.svg#list"></use></svg><span>Courses</span></a>
+          <a href="#chauffeurs" data-lien-rubrique="chauffeurs"><svg class="ic"><use href="/icons.svg#bike"></use></svg><span>Chauffeurs</span></a>
+          <a href="#restaurants" data-lien-rubrique="restaurants"><svg class="ic"><use href="/icons.svg#utensils"></use></svg><span>Restaurants</span></a>
+          <a href="#argent" data-lien-rubrique="argent"><svg class="ic"><use href="/icons.svg#wallet"></use></svg><span>Argent et versements</span></a>
+          <a href="#gains" data-lien-rubrique="gains"><svg class="ic"><use href="/icons.svg#chart-column"></use></svg><span>Gains de la plateforme</span></a>
+          <a href="#lieux" data-lien-rubrique="lieux"><svg class="ic"><use href="/icons.svg#map-pin"></use></svg><span>Lieux de Yène</span></a>
+          <a href="#equipe" data-lien-rubrique="equipe"><svg class="ic"><use href="/icons.svg#users"></use></svg><span>Équipe</span></a>
+          <a href="#reglages" data-lien-rubrique="reglages"><svg class="ic"><use href="/icons.svg#settings"></use></svg><span>Tarifs et réglages</span></a>
+        </nav>
+        <div class="console-bas">
+          <button id="btn-notif-admin" type="button" title="Notifications" aria-label="Notifications" hidden></button>
+          <button id="deco" type="button" title="Déconnexion" aria-label="Déconnexion" hidden><svg class="ic"><use href="/icons.svg#log-out"></use></svg> Déconnexion</button>
+        </div>
+      </aside>
+      <div class="console-contenu">
+        <div class="bandeau-mode"><span class="point"></span> Mode production : vrais paiements</div>
+        <div class="console-page">
+          <header class="console-titre"><h1 id="titre-rubrique">Accueil</h1><p id="sous-titre-rubrique"></p></header>
 
-      <div class="card">
+      <div class="rubrique" data-rubrique="accueil">
+        <div id="paiements-signales"></div>
+        <div class="stats" id="stats"></div>
+      </div>
+
+      <div class="card rubrique" data-rubrique="chauffeurs">
         <h2>Livreurs <button type="button" class="btn-ajout" id="ajout-livreur"><svg class="ic ic-sm"><use href="/icons.svg#plus"></use></svg> Ajouter un livreur</button></h2>
         <div class="defile"><table class="tableau" id="livreurs"></table></div>
       </div>
 
-      <div class="card">
+      <div class="card rubrique" data-rubrique="restaurants">
         <h2>Restaurants partenaires <button type="button" class="btn-ajout" id="ajout-restaurant"><svg class="ic ic-sm"><use href="/icons.svg#plus"></use></svg> Ajouter un restaurant</button></h2>
         <p class="meta">Les commandes passées sur le site d'un restaurant arrivent dans son espace : <b>/restaurant.html</b> (connexion avec son téléphone et son code PIN).</p>
         <div class="defile"><table class="tableau" id="restaurants"></table></div>
       </div>
 
-      <div class="card">
+      <div class="card rubrique" data-rubrique="argent">
         <h2>Argent des livreurs</h2>
         <p class="aide">Courses payées en espèces : le livreur garde l'argent et doit la commission. Courses payées par Wave ou Orange Money : la plateforme reçoit l'argent et doit au livreur sa part. Les deux se compensent dans un seul solde.</p>
         <div class="resume-argent" id="resume-argent"></div>
@@ -51,7 +75,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card rubrique" data-rubrique="gains">
         <h2>Ce que gagne la plateforme</h2>
         <p class="aide">Pour chaque course terminée : ce qu'a payé le client, les frais prélevés par Wave ou Orange Money, la part du chauffeur et le gain de la plateforme (commission + frais de service et d'achat − frais Wave / Orange Money). La part du chauffeur n'est jamais touchée par les frais Wave.</p>
         <div class="export-ligne"><label>Mois<input type="month" id="mois-transactions"></label></div>
@@ -59,7 +83,7 @@
         <div class="defile"><table class="tableau" id="transactions"></table></div>
       </div>
 
-      <div class="card">
+      <div class="card rubrique" data-rubrique="courses">
         <h2>Courses</h2>
         <div class="onglets" id="filtres">
           <button data-statut="" class="actif">Toutes</button>
@@ -74,7 +98,7 @@
         <div class="defile"><table class="tableau" id="courses"></table></div>
       </div>
 
-      <div class="card">
+      <div class="card rubrique" data-rubrique="lieux">
         <h2>Lieux de Yène</h2>
         <p class="aide">Ajoutez les quartiers et repères que tout le monde connaît (Yène Kao, Yène Kel, boutique de…) et qui manquent sur OpenStreetMap. Ils apparaîtront dans la recherche des clients.</p>
         <div id="bloc-carte" class="bloc-carte">
@@ -115,13 +139,13 @@
         <div class="defile"><table class="tableau" id="lieux-admin"></table></div>
       </div>
 
-      <div class="card">
+      <div class="card rubrique" data-rubrique="equipe">
         <h2>Administrateurs <button type="button" class="btn-ajout" id="ajout-admin"><svg class="ic ic-sm"><use href="/icons.svg#plus"></use></svg> Ajouter un administrateur</button></h2>
         <p class="aide">Les administrateurs ont tous les droits : livreurs, courses, lieux et tarifs.</p>
         <div class="defile"><table class="tableau" id="admins"></table></div>
       </div>
 
-      <div class="card">
+      <div class="card rubrique" data-rubrique="reglages">
         <h2>Tarifs et réglages</h2>
         <form id="f-params">
           <div class="grille-params">
@@ -145,6 +169,8 @@
           </div>
           <button class="primaire">Enregistrer</button>
         </form>
+      </div>
+        </div>
       </div>
     </section>
   </main>

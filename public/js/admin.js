@@ -41,6 +41,8 @@ async function chargerCourses() {
   const c = await api('GET', '/api/admin/courses' + (filtre ? '?statut=' + filtre : ''));
   courses = new Map(c.map((x) => [x.id, x]));
   const signales = c.filter((x) => x.paiement_statut === 'en_attente' && x.statut !== 'annulee' && (x.client_dit_paye_le || x.paiement_verif_le));
+  const nbS = document.getElementById('nb-signales');
+  if (nbS) { nbS.hidden = !signales.length; nbS.textContent = signales.length; }
   document.getElementById('paiements-signales').innerHTML = signales.length ? `<div class="card alerte-paiements">
       <h2>${ico('triangle-alert')} Paiement à vérifier (${signales.length})</h2>
       <p class="meta">Le client dit avoir payé mais Nangu ne l'a pas reconnu. Vérifiez dans Wave Business (ou Orange Money), puis validez : le chauffeur partira aussitôt.</p>
@@ -714,7 +716,35 @@ function initLieux() {
   chargerLieuxProposes().catch(() => {});
 }
 
+// ---------- Console : une rubrique à la fois (menu à gauche, adresse #rubrique) ----------
+const TEXTES_RUBRIQUES = {
+  accueil: ['Accueil', 'L\'activité du jour et les paiements à vérifier.'],
+  courses: ['Courses', 'Toutes les commandes : suivre, attribuer, valider un paiement, rembourser.'],
+  chauffeurs: ['Chauffeurs', 'Comptes des chauffeurs et livreurs, leur véhicule et leur disponibilité.'],
+  restaurants: ['Restaurants', 'Restaurants partenaires, leurs commandes et leur clé de liaison.'],
+  argent: ['Argent et versements', 'Ce que la plateforme doit à chaque chauffeur, et les versements faits par Nangu.'],
+  gains: ['Gains de la plateforme', 'Pour chaque course : payé par le client, frais Wave / Orange Money, part du chauffeur, gain.'],
+  lieux: ['Lieux de Yène', 'Quartiers et repères proposés dans la recherche des clients.'],
+  equipe: ['Équipe', 'Les administrateurs de Yobalema.'],
+  reglages: ['Tarifs et réglages', 'Prix, commission, frais et zone de service.'],
+};
+function afficherRubrique() {
+  const id = TEXTES_RUBRIQUES[location.hash.slice(1)] ? location.hash.slice(1) : 'accueil';
+  document.querySelectorAll('.rubrique').forEach((r) => { r.hidden = r.dataset.rubrique !== id; });
+  document.querySelectorAll('[data-lien-rubrique]').forEach((a) => a.classList.toggle('actif', a.dataset.lienRubrique === id));
+  const [titre, sous] = TEXTES_RUBRIQUES[id];
+  document.getElementById('titre-rubrique').textContent = titre;
+  document.getElementById('sous-titre-rubrique').textContent = sous;
+  // la carte des lieux était cachée : elle doit recalculer sa taille
+  if (id === 'lieux' && carteLieux) setTimeout(() => carteLieux.invalidateSize(), 50);
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', afficherRubrique);
+
 function demarrer() {
+  document.body.classList.add('en-console');
+  document.getElementById('entete-auth').hidden = true;
+  afficherRubrique();
   document.getElementById('auth').hidden = true;
   document.getElementById('app').hidden = false;
   const cloche = document.getElementById('btn-notif-admin');

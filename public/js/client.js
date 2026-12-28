@@ -1178,11 +1178,11 @@ function majVehicules() {
     if (!v) {
       v = {
         marqueur: L.marker(pos, { icon: iconeVehicule(c), zIndexOffset: 2000, interactive: false }).addTo(carte),
-        ligne: L.polyline([pos, cible], { color: '#0a2a62', weight: 3, opacity: 0.55, dashArray: '6 8', interactive: false }).addTo(carte),
+        ligne: L.polyline([pos, cible], { color: '#0a2463', weight: 3, opacity: 0.55, dashArray: '6 8', interactive: false }).addTo(carte),
         // route par les rues : bordure blanche + trait bleu foncé, comme un GPS
         ligneRoute: [
           L.polyline([], { color: '#ffffff', weight: 9, opacity: 0.95, interactive: false }).addTo(carte),
-          L.polyline([], { color: '#0a2a62', weight: 5, opacity: 0.95, interactive: false }).addTo(carte),
+          L.polyline([], { color: '#0a2463', weight: 5, opacity: 0.95, interactive: false }).addTo(carte),
         ],
       };
       vehicules.set(c.id, v);
