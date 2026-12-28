@@ -255,6 +255,22 @@ function trajet(c) {
   ${c.type === 'achat' && c.montant_achat ? `<div class="meta">${c.restaurant_id ? (c.paiement !== 'especes' ? 'Payé en ligne : Yobalema paie le restaurant. Récupérez les plats sans rien payer.' : `À payer au restaurant : ${fcfa(c.montant_achat - (c.commission_resto || 0))}${c.commission_resto ? ` (plats ${fcfa(c.montant_achat)} − commission Yobalema)` : ''} (remboursé par le client en espèces)`) : `Avance estimée : ${fcfa(c.montant_achat)} (remboursée par le client)`}</div>` : ''}`;
 }
 
+/** Livraison : le livreur confirme lui-même la remise du colis (c'est ce qui déclenche le versement de sa part). */
+function boutonRemis(c) {
+  return `<button class="jaune grand" data-remis="${c.id}">${ico('circle-check')} Colis remis au destinataire</button>`;
+}
+
+/** Livraisons arrivées (détectées par le GPS) dont le livreur n'a pas encore confirmé la remise. */
+function cartesRemiseAConfirmer(liste) {
+  return liste.map((c) => `
+    <div class="card course-active remise-a-confirmer">
+      <h2>${ico('package')} Confirmez la remise du colis</h2>
+      ${trajet(c)}
+      <p class="meta">Vous êtes arrivé à destination. Dès que vous confirmez la remise, votre part de ${fcfa(Math.max(0, (Number(c.prix) || 0) - (Number(c.frais_service) || 0) - (Number(c.frais_achat) || 0)))} (moins la commission) vous est versée automatiquement.</p>
+      <div class="actions">${boutonRemis(c)}</div>
+    </div>`).join('');
+}
+
 /** Ce qui va se passer tout seul (le GPS détecte l'arrivée, comme Google Maps). */
 function etatAuto(c, versDepart, attendPaiement, aEncaisser) {
   const trajet = c.service === 'trajet';
@@ -269,6 +285,8 @@ function etatAuto(c, versDepart, attendPaiement, aEncaisser) {
     texte = trajet
       ? '<b>Vous êtes arrivé, le passager est prévenu</b><small>La course démarre toute seule quand vous partez avec lui.</small>'
       : '<b>Vous êtes arrivé</b><small>Récupérez le colis : la livraison démarre toute seule quand vous repartez.</small>';
+  } else if (!trajet) {
+    texte = `<b>À l'arrivée : remettez le colis</b><small>Puis touchez « Colis remis au destinataire »${aEncaisser ? ` après avoir encaissé ${fcfa(aEncaisser)}` : c.paiement_statut === 'paye' ? ' : votre part vous est alors versée automatiquement' : ''}.</small>`;
   } else {
     texte = `<b>Fin de course détectée automatiquement</b><small>À l'arrivée, la course se termine toute seule${aEncaisser ? ` : encaissez ${fcfa(aEncaisser)}` : ''}.</small>`;
   }
@@ -337,7 +355,8 @@ function carteActive(c) {
       <a class="lien-secondaire" data-nav="${cible[0]},${cible[1]}" ${lienItineraire(cible[0], cible[1], maPosition)}>Ouvrir dans une autre application GPS</a>
       ${etatAuto(c, versDepart, attendPaiement, aEncaisser)}`}
       <div class="actions">
-        ${gpsActif() || (attendPaiement && versDepart) ? '' : boutonsSecours(c, versDepart, attendPaiement)}
+        ${c.service !== 'trajet' && c.statut === 'recuperee' ? boutonRemis(c)
+          : gpsActif() || (attendPaiement && versDepart) ? '' : boutonsSecours(c, versDepart, attendPaiement)}
         ${versDepart ? `<button class="danger" data-etape="liberer" data-id="${c.id}">Me désister</button>` : ''}
       </div>
     </div>`;
@@ -376,7 +395,10 @@ async function chargerTout() {
       api('GET', '/api/livreur/argent'),
     ]);
     const active = mes.find((c) => ['acceptee', 'recuperee'].includes(c.statut));
-    document.getElementById('bloc-active').innerHTML = active ? carteActive(active) : '';
+    // livraisons arrivées, payées en ligne, dont la remise n'est pas encore confirmée (24 h au plus)
+    const aRemettre = active ? [] : mes.filter((c) => c.statut === 'livree' && c.service !== 'trajet' && !c.client_confirme_le
+      && c.paiement !== 'especes' && c.paiement_statut === 'paye' && Date.now() - new Date(c.livree_le).getTime() < 24 * 3600 * 1000);
+    document.getElementById('bloc-active').innerHTML = active ? carteActive(active) : cartesRemiseAConfirmer(aRemettre);
     majCarteCourse(active);
 
     document.getElementById('disponibles').innerHTML = dispos.length
@@ -435,6 +457,13 @@ document.getElementById('app').addEventListener('click', async (e) => {
       if (maPosition) envoyerPosition({ coords: { latitude: maPosition.lat, longitude: maPosition.lng } });
       toast('Course acceptée ! Le guidage vers le départ démarre.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (b.dataset.remis) {
+      if (!confirm('Confirmer que le colis a bien été remis au destinataire ?')) return;
+      b.disabled = true;
+      b.innerHTML = `${ico('loader-circle', 'tourne')} Vérification de votre position…`;
+      const r = await api('POST', `/api/livreur/courses/${b.dataset.remis}/remis`, (await positionPourControle()) || {});
+      bip();
+      toast(r.verse ? 'Livraison confirmée ✓ Votre part vous est versée automatiquement.' : 'Livraison confirmée ✓');
     } else if (b.dataset.etape) {
       const carte = b.closest('.course-active');
       const trajet = !!(carte && carte.dataset.service === 'trajet');
@@ -501,7 +530,7 @@ function afficherApp(u) {
     } else if (c && c.livreur_id && c.statut === 'livree' && recent(c.livree_le)) {
       bip();
       const reste = (c.paiement_statut === 'paye' ? 0 : c.prix) + (c.type === 'achat' && !(c.restaurant_id && c.paiement_statut === 'paye') ? (c.montant_achat || 0) : 0);
-      toast(`${c.service === 'trajet' ? 'Arrivé à destination' : 'Livraison terminée'} ✓${reste ? ` Encaissez ${fcfa(reste)}.` : ''}${c.paiement_statut === 'paye' ? ' Dès que le client confirme, votre part vous est versée automatiquement.' : ''}`);
+      toast(`${c.service === 'trajet' ? 'Arrivé à destination' : 'Livraison terminée'} ✓${reste ? ` Encaissez ${fcfa(reste)}.` : ''}${c.paiement_statut === 'paye' ? (c.service === 'trajet' ? ' Dès que le passager confirme, votre part vous est versée automatiquement.' : (c.client_confirme_le ? '' : ' Confirmez la remise du colis pour recevoir votre part.')) : ''}`);
     }
     // course à payer en ligne : le livreur sait tout de suite si le client a payé, ou s'il a renoncé
     if (c && c.statut === 'acceptee' && c.paiement_statut === 'paye' && c.paye_le && Date.now() - new Date(c.paye_le).getTime() < 60000) {

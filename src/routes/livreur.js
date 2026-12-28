@@ -278,6 +278,34 @@ for (const [statut, e] of Object.entries(ETAPES)) {
   }));
 }
 
+// Livraison : c'est le livreur qui confirme la remise du colis (celui qui commande n'est pas toujours celui
+// qui reçoit). Sa confirmation termine la course et déclenche le versement de sa part si elle a été payée en ligne.
+// Pour un trajet, c'est toujours le passager qui confirme son arrivée.
+router.post('/courses/:id/remis', a(async (req, res) => {
+  const { verserApresConfirmation } = require('../versements');
+  const io = req.app.get('io');
+  const x = (await query('SELECT id, statut, service, client_confirme_le FROM courses WHERE id = $1 AND livreur_id = $2', [req.params.id, req.user.id])).rows[0];
+  if (!x) return res.status(404).json({ erreur: 'Course introuvable' });
+  if (x.service === 'trajet') return res.status(409).json({ erreur: 'Pour un trajet, c\'est le passager qui confirme son arrivée.' });
+  if (x.client_confirme_le) return res.json({ deja: true, course: await lireCourse(x.id) });
+  if (!['recuperee', 'livree'].includes(x.statut)) return res.status(409).json({ erreur: 'Récupérez d\'abord le colis.' });
+  if (x.statut === 'recuperee') {
+    const loin = await controleSurPlace(req, true);
+    if (loin) return res.status(409).json({ erreur: loin });
+    const r = await query("UPDATE courses SET statut = 'livree', livree_le = now() WHERE id = $1 AND statut = 'recuperee' RETURNING id", [x.id]);
+    if (r.rows.length) {
+      await argent.inscrireCoursesLivrees(x.id);
+      lireCourse(x.id).then(apprendreDeLaCourse)
+        .then(() => io.to('admins').emit('lieux:proposes'))
+        .catch((err) => console.error('Apprentissage des lieux :', err.message));
+    }
+  }
+  await query('UPDATE courses SET client_confirme_le = now() WHERE id = $1 AND client_confirme_le IS NULL', [x.id]);
+  const v = await verserApresConfirmation(x.id);
+  const course = await diffuserMaj(io, x.id, { titre: 'Colis livré', message: 'Le livreur a remis le colis. Merci d\'avoir utilisé Yobalema !' });
+  res.json({ ok: true, course, verse: !!(v && v.chauffeur) });
+}));
+
 // Le livreur se désiste avant d'avoir récupéré le colis : la course repart aux autres livreurs
 router.post('/courses/:id/liberer', a(async (req, res) => {
   const r = await query(

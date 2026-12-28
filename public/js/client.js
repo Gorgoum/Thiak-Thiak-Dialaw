@@ -979,7 +979,8 @@ function carteCourse(c) {
     if (!enCours) actions.push(`<button class="btn-ghost" data-retirer="${code}">${ico('trash-2', 'ic-sm')} Retirer</button>`);
   }
   // course payée en ligne qui arrive (ou arrivée) : le client confirme, le chauffeur reçoit alors son versement
-  const aConfirmer = !pourMoi && enLigne && paye && ['recuperee', 'livree'].includes(c.statut) && !c.client_confirme_le;
+  // colis : celui qui commande n'est pas celui qui reçoit, c'est le livreur qui confirme la remise
+  const aConfirmer = !pourMoi && enLigne && paye && ['recuperee', 'livree'].includes(c.statut) && !c.client_confirme_le && !confirmeParLivreur(c);
   if (aConfirmer) actions.push(`<button class="btn-primaire pleine-largeur" data-confirmer="${code}">${ico('circle-check', 'ic-sm')} ${c.service === 'trajet' ? 'Je suis bien arrivé' : 'J\'ai bien reçu ma livraison'}</button>`);
   if (!pourMoi && aPayer && !paiementSignale(c)) {
     actions.push(`<button class="btn-primaire" data-payer="${code}">${ico('wallet', 'ic-sm')} Payer ${fcfa(c.montant_du || c.prix)}</button>`);
@@ -1278,11 +1279,13 @@ $('suivi-direct').addEventListener('click', (e) => {
  * jusqu'à ce qu'elle soit terminée ou annulée (une seule commande à la fois par numéro).
  */
 var ETATS_ACTIFS = ['attente_paiement', 'en_attente', 'acceptee', 'recuperee'];
+/** Colis envoyé : la remise est confirmée par le livreur, pas par le client qui l'a commandé. */
+function confirmeParLivreur(c) { return c.service !== 'trajet' && c.type === 'colis' && !c.restaurant_id; }
 var commandeEnCours = null; // var : lu par ouvrirAccueil() même avant cette ligne
 function afficherCommandeEnCours() {
   const avant = commandeEnCours;
   commandeEnCours = derniereListe.find((c) => ETATS_ACTIFS.includes(c.statut))
-    || derniereListe.find((c) => c.statut === 'livree' && c.paiement !== 'especes' && c.paiement_statut === 'paye' && !c.client_confirme_le
+    || derniereListe.find((c) => c.statut === 'livree' && c.paiement !== 'especes' && c.paiement_statut === 'paye' && !c.client_confirme_le && !confirmeParLivreur(c)
       && Date.now() - new Date(c.livree_le).getTime() < 2 * 3600 * 1000) || null;
   const el = $('course-focus');
   document.body.classList.toggle('commande-en-cours', !!commandeEnCours);

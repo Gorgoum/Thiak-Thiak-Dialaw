@@ -8,6 +8,7 @@ import { SELECT_COURSE, notifierNouvelleCourse, diffuserMaj, lireCourse, preveni
 import * as paiements from '../paiements.js';
 import { apprendreDeLaCourse } from '../lieux.js';
 import * as argent from '../argent.js';
+import { verserApresConfirmation } from '../versements.js';
 
 /** Livreur connecté ET validé par l'admin. */
 async function livreur(req, c) {
@@ -283,6 +284,33 @@ export function enregistrer(r) {
       return json(course);
     });
   }
+
+  // Livraison : c'est le livreur qui confirme la remise du colis (celui qui commande n'est pas toujours celui
+  // qui reçoit). Sa confirmation termine la course et déclenche le versement de sa part si elle a été payée en ligne.
+  // Pour un trajet, c'est toujours le passager qui confirme son arrivée.
+  r.post('/api/livreur/courses/:id/remis', async (req, c) => {
+    const moi = await livreur(req, c);
+    const id = Number(c.params.id);
+    const x = (await c.db.query('SELECT id, statut, service, client_confirme_le FROM courses WHERE id = $1 AND livreur_id = $2', [id, c.user.id])).rows[0];
+    if (!x) throw new HttpErreur(404, 'Course introuvable');
+    if (x.service === 'trajet') throw new HttpErreur(409, 'Pour un trajet, c\'est le passager qui confirme son arrivée.');
+    if (x.client_confirme_le) return json({ deja: true, course: await lireCourse(c, id) });
+    if (!['recuperee', 'livree'].includes(x.statut)) throw new HttpErreur(409, 'Récupérez d\'abord le colis.');
+    if (x.statut === 'recuperee') {
+      await exigerSurPlace(req, c, moi, id, true);
+      const res = await c.db.query(`UPDATE courses SET statut = 'livree', livree_le = ${MAINTENANT} WHERE id = $1 AND statut = 'recuperee' RETURNING id`, [id]);
+      if (res.rows.length) {
+        await argent.inscrireCoursesLivrees(c, id);
+        c.attendre(lireCourse(c, id).then((course) => apprendreDeLaCourse(c, course))
+          .then(() => c.io.to('admins').emit('lieux:proposes'))
+          .catch((err) => console.error('Apprentissage des lieux :', err.message)));
+      }
+    }
+    await c.db.query(`UPDATE courses SET client_confirme_le = ${MAINTENANT} WHERE id = $1 AND client_confirme_le IS NULL`, [id]);
+    const v = await verserApresConfirmation(c, id);
+    const course = await diffuserMaj(c, id, { titre: 'Colis livré', message: 'Le livreur a remis le colis. Merci d\'avoir utilisé Yobalema !' });
+    return json({ ok: true, course, verse: !!(v && v.chauffeur) });
+  });
 
   // Désistement avant récupération : la course repart aux autres livreurs
   r.post('/api/livreur/courses/:id/liberer', async (req, c) => {
