@@ -1691,3 +1691,72 @@ body.en-console { background: var(--bg); }
   #menu-console a.actif { color: #8fb6ff; }
   .console-marque, .stat .v { color: #8fb6ff; }
 }
+
+/* ===== Espace chauffeur : tableau de bord façon Nangu Pay ===== */
+body.page-livreur main { max-width: 1180px; }
+.tableau-livreur {
+  position: relative; overflow: hidden; color: #fff; border-radius: 24px; padding: 22px 22px 18px; margin-bottom: 18px;
+  background: radial-gradient(120% 140% at 100% 0%, #13307e 0%, #0a2463 55%, #061846 100%);
+  box-shadow: 0 18px 40px rgb(10 36 99 / .25);
+}
+.tableau-livreur::after { content: ""; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgb(255 122 26 / .35), transparent 70%); pointer-events: none; }
+.tl-haut { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; position: relative; z-index: 1; }
+.tableau-livreur .bonjour { flex: 1; min-width: 180px; display: flex; align-items: center; gap: 14px; }
+.tableau-livreur .bonjour > span:last-child { display: flex; flex-direction: column; line-height: 1.2; }
+.tableau-livreur .avatar { width: 52px; height: 52px; font-size: 1.1rem; background: var(--accent); color: #fff; box-shadow: 0 0 0 4px rgb(255 255 255 / .12); }
+.tableau-livreur .tl-salut { color: rgb(255 255 255 / .65); font-size: .85rem; font-weight: 600; }
+.tableau-livreur .nom { font-family: var(--font-titre); font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+.tableau-livreur .meta { color: rgb(255 255 255 / .72); font-size: .86rem; }
+.tableau-livreur #btn-notif { background: rgb(255 255 255 / .1); color: #fff; border: 1px solid rgb(255 255 255 / .22); box-shadow: none; }
+.tableau-livreur #btn-notif.ok { background: rgb(15 157 88 / .22); border-color: rgb(91 214 150 / .5); color: #c9f5dd; }
+.tableau-livreur .tl-dispo {
+  position: relative; z-index: 1; margin-top: 18px; padding: 14px 16px; border-radius: 16px; color: #fff;
+  background: rgb(255 255 255 / .08); border: 1px solid rgb(255 255 255 / .16);
+}
+.tl-dispo > span { display: flex; align-items: center; gap: 10px; }
+.tl-point { width: 10px; height: 10px; border-radius: 50%; background: #9aa3c0; box-shadow: 0 0 0 4px rgb(154 163 192 / .2); }
+.tableau-livreur:has(#dispo:checked) .tl-point { background: #2fd47c; box-shadow: 0 0 0 4px rgb(47 212 124 / .25); animation: tl-pouls 2s infinite; }
+.tableau-livreur:has(#dispo:checked) .tl-dispo { background: rgb(15 157 88 / .18); border-color: rgb(47 212 124 / .4); }
+@keyframes tl-pouls { 50% { box-shadow: 0 0 0 8px rgb(47 212 124 / 0); } }
+.tableau-livreur .interrupteur input { background: rgb(255 255 255 / .25); }
+.tableau-livreur .interrupteur input:checked { background: var(--accent); }
+.tableau-livreur .etat-dispo { position: relative; z-index: 1; color: rgb(255 255 255 / .75); margin: 10px 2px 0; }
+
+.livreur-grille { display: grid; gap: 18px; }
+.livreur-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.livreur-col > .card, .livreur-col > #bloc-active > * { margin: 0; }
+.livreur-col > #bloc-active:empty { display: none; }
+@media (min-width: 980px) {
+  .livreur-grille { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; }
+  .livreur-grille > .livreur-col:last-child { position: sticky; top: 16px; }
+}
+
+.titre-ic { display: flex; align-items: center; gap: 10px; }
+.pastille-ic { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-50); color: var(--brand); flex: none; }
+.pastille-ic .ic { width: 18px; height: 18px; }
+
+/* le solde du chauffeur : carte bancaire bleu marine */
+.page-livreur .solde {
+  position: relative; overflow: hidden; padding: 20px 20px 18px; border-radius: 20px; border: 0; color: #fff;
+  background: linear-gradient(135deg, #13307e 0%, #0a2463 60%, #061846 100%);
+}
+.page-livreur .solde::before { content: ""; position: absolute; right: -40px; bottom: -70px; width: 180px; height: 180px; border-radius: 50%; background: radial-gradient(circle, rgb(255 122 26 / .45), transparent 70%); }
+.page-livreur .solde small { color: rgb(255 255 255 / .7); position: relative; }
+.page-livreur .solde b { color: #fff; font-family: var(--font-titre); font-size: 2.1rem; position: relative; }
+.page-livreur .solde span { color: rgb(255 255 255 / .8); position: relative; }
+.page-livreur .solde.solde-plus b { color: #7ff0b4; }
+.page-livreur .solde.solde-moins { background: linear-gradient(135deg, #ff8a33 0%, #e2620a 100%); }
+.page-livreur .solde.solde-moins b { color: #fff; }
+.page-livreur .solde.solde-moins.bloque { background: linear-gradient(135deg, #e5484d 0%, #b42318 100%); }
+.page-livreur #gains .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.page-livreur #gains .stat { box-shadow: none; background: var(--surface-2); padding: 12px 14px; border-radius: 14px; }
+.page-livreur #gains .stat .v { font-size: 1.25rem; }
+@media (max-width: 520px) {
+  .tableau-livreur { padding: 18px 16px 16px; border-radius: 20px; }
+  .tableau-livreur .nom { font-size: 1.25rem; }
+  .page-livreur #gains .stats { grid-template-columns: 1fr 1fr; }
+  .page-livreur #gains .stat:first-child { grid-column: 1 / -1; }
+}
+@media (prefers-color-scheme: dark) {
+  .pastille-ic { background: rgb(255 255 255 / .08); color: #8fb6ff; }
+}
