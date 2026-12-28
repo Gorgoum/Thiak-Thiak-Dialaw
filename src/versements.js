@@ -26,6 +26,19 @@ function raison(e) {
 
 // ------------------------------------------------------------------ versements
 
+/**
+ * Versement lié au paiement du client. Si Nangu n'a pas reconnu ce paiement (validé à la main par l'admin),
+ * il refuse (« on ne verse que l'argent déjà reçu ») : on refait la demande sans le lien au paiement.
+ */
+async function creerVersementLie(corps) {
+  try { return await nangu.creerVersement(corps); }
+  catch (e) {
+    if (!corps.payment || !(e.code === 'payment_not_paid' || (e.statutHttp === 409 && /pending|reçu/i.test(e.message || '')))) throw e;
+    const { payment, ...sans } = corps;
+    return nangu.creerVersement({ ...sans, reference: `${corps.reference}-M` });
+  }
+}
+
 /** Verse à un livreur ce que la plateforme lui doit (son solde positif). */
 async function verserLivreur(livreurId, { fournisseur, adminId }) {
   const argent = require('./argent');
@@ -81,7 +94,7 @@ async function verserRestaurant(courseId) {
   const essais = Number((await query("SELECT COUNT(*) AS n FROM versements WHERE course_id = $1 AND type = 'restaurant'", [courseId])).rows[0].n) || 0;
   const ref = essais ? `${reference}-${essais + 1}` : reference;
   try {
-    const p = await nangu.creerVersement({
+    const p = await creerVersementLie({
       amount: montant, reference: ref, provider: fournisseur, payment: c.nangu_id,
       recipient: { phone: telephone, name: c.resto_nom },
       description: `Yobalema : commande n° ${courseId} (plats ${fcfa(c.montant_achat)} − commission ${fcfa(c.commission_resto)})`,
@@ -120,7 +133,7 @@ async function verserChauffeurCourse(courseId) {
   const essais = Number((await query("SELECT COUNT(*) AS n FROM versements WHERE course_id = $1 AND type = 'livreur'", [courseId])).rows[0].n) || 0;
   const ref = essais ? `YOB-COURSE-${courseId}-${essais + 1}` : `YOB-COURSE-${courseId}`;
   try {
-    const p = await nangu.creerVersement({
+    const p = await creerVersementLie({
       product_amount: prixCourse, payment: c.nangu_id, reference: ref, provider: fournisseur,
       recipient: { phone: c.livreur_tel, name: c.livreur_nom },
       description: `Yobalema : course n° ${courseId}`,

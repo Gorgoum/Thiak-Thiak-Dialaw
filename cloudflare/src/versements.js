@@ -24,6 +24,19 @@ function raison(e) {
 
 // ------------------------------------------------------------------ versements
 
+/**
+ * Versement lié au paiement du client. Si Nangu n'a pas reconnu ce paiement (validé à la main par l'admin),
+ * il refuse (« on ne verse que l'argent déjà reçu ») : on refait la demande sans le lien au paiement.
+ */
+async function creerVersementLie(env, corps) {
+  try { return await nangu.creerVersement(env, corps); }
+  catch (e) {
+    if (!corps.payment || !(e.code === 'payment_not_paid' || (e.statutHttp === 409 && /pending|reçu/i.test(e.message || '')))) throw e;
+    const { payment, ...sans } = corps;
+    return nangu.creerVersement(env, { ...sans, reference: `${corps.reference}-M` });
+  }
+}
+
 export async function verserLivreur(c, livreurId, { fournisseur, adminId }) {
   const l = (await c.db.query(`SELECT id, nom, telephone FROM utilisateurs WHERE id = $1 AND role = 'livreur'`, [livreurId])).rows[0];
   if (!l) throw new HttpErreur(404, 'Livreur introuvable');
@@ -71,7 +84,7 @@ export async function verserRestaurant(c, courseId) {
   const essais = Number((await c.db.query("SELECT COUNT(*) AS n FROM versements WHERE course_id = $1 AND type = 'restaurant'", [x.id])).rows[0].n) || 0;
   const ref = essais ? `YOB-RESTO-${x.id}-${essais + 1}` : `YOB-RESTO-${x.id}`;
   try {
-    const p = await nangu.creerVersement(c.env, {
+    const p = await creerVersementLie(c.env, {
       amount: montant, reference: ref, provider: fournisseur, payment: x.nangu_id,
       recipient: { phone: telephone, name: x.resto_nom },
       description: `Yobalema : commande n° ${x.id} (plats ${fcfa(x.montant_achat)} − commission ${fcfa(x.commission_resto)})`,
@@ -106,7 +119,7 @@ export async function verserChauffeurCourse(c, courseId) {
   const essais = Number((await c.db.query("SELECT COUNT(*) AS n FROM versements WHERE course_id = $1 AND type = 'livreur'", [x.id])).rows[0].n) || 0;
   const ref = essais ? `YOB-COURSE-${x.id}-${essais + 1}` : `YOB-COURSE-${x.id}`;
   try {
-    const p = await nangu.creerVersement(c.env, {
+    const p = await creerVersementLie(c.env, {
       product_amount: prixCourse, payment: x.nangu_id, reference: ref, provider: fournisseur,
       recipient: { phone: x.livreur_tel, name: x.livreur_nom },
       description: `Yobalema : course n° ${x.id}`,
